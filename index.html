@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GymTakip" />
+  <meta name="theme-color" content="#0B1120" />
+  <title>GymTakip v6.0 — Mobil</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="icon" type="image/png" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand-wrap">
+        <div class="brand-title">GYM TAKİP <span class="brand-ver">v6.0</span></div>
+        <div id="TopUserSubtitle" class="brand-sub">Sporcu • Hedef</div>
+      </div>
+      <button id="TopCopyReportBtn" class="btn btn-sec btn-sm" type="button">📋 Rapor</button>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="main-content">
+
+      <!-- 1. GENEL BAKIŞ -->
+      <section id="view-Dashboard" class="tab-view active">
+        <div class="page-head">
+          <div>
+            <h1 id="DashGreetingText">Merhaba, Sporcu!</h1>
+            <p id="DashDateText" class="muted"></p>
+          </div>
+          <div class="quick-actions-row">
+            <button class="btn btn-pri btn-sm" data-goto="Nutrition">+ Beslenme</button>
+            <button class="btn btn-sec btn-sm" data-goto="Workout">+ Antrenman</button>
+            <button class="btn btn-sec btn-sm" data-goto="Feedback">🧠 Karne</button>
+          </div>
+        </div>
+
+        <!-- Score Card -->
+        <div class="card card-green">
+          <div class="score-row">
+            <div class="score-badge">
+              <div id="DashScoreGrade" class="score-grade">D</div>
+              <div id="DashScoreVal" class="score-sub">0 / 100</div>
+            </div>
+            <div class="score-info">
+              <div class="eyebrow">BUGÜNKÜ PERFORMANS SKORUN</div>
+              <div id="DashScoreHeadline" class="score-headline">İlk öğününü veya antrenmanını girerek skoru başlat.</div>
+              <div id="DashScoreNote" class="muted small"></div>
+            </div>
+          </div>
+          <div class="inline-weight-row">
+            <input id="DashQuickWeightBox" type="number" step="0.1" inputmode="decimal" placeholder="Kilo (kg)" />
+            <button id="DashQuickWeightBtn" class="btn btn-sec btn-sm" type="button">⚖️ Kilo Kaydet</button>
+          </div>
+        </div>
+
+        <!-- 4 KPI Cards -->
+        <div class="kpi-grid">
+          <div class="card kpi-card">
+            <div class="kpi-lbl">BUGÜNKÜ KALORİ</div>
+            <div id="KpiCalVal" class="kpi-val c-green">0 / 2500</div>
+            <div id="KpiCalSub" class="kpi-sub">kcal</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-lbl">BUGÜNKÜ PROTEİN</div>
+            <div id="KpiProtVal" class="kpi-val c-blue">0 / 140 g</div>
+            <div id="KpiProtSub" class="kpi-sub">%0 tamamlandı</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-lbl">BU HAFTA SPOR</div>
+            <div id="KpiWorkoutVal" class="kpi-val c-amber">0 / 4 gün</div>
+            <div id="KpiStreakSub" class="kpi-sub">0 OFF • Seri: 0 gün</div>
+          </div>
+          <div class="card kpi-card">
+            <div class="kpi-lbl">GÜNCEL KİLO</div>
+            <div id="KpiWeightVal" class="kpi-val">75 kg</div>
+            <div id="KpiWeightSub" class="kpi-sub">Hedef: 78 kg</div>
+          </div>
+        </div>
+
+        <!-- Progress Bars -->
+        <div class="card">
+          <div class="card-head">
+            <h2>Bugünkü Hedef İlerlemesi</h2>
+            <button id="DashQuickWaterBtn" class="btn btn-sec btn-sm" type="button">+250 ml Su</button>
+          </div>
+          <div class="bars-grid">
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Kalori</span><strong id="DashCalText">0 / 2500 kcal</strong></div>
+              <div class="prog"><div id="DashCalBar" class="prog-fill bg-green"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Protein</span><strong id="DashProtText">0 / 140 g</strong></div>
+              <div class="prog"><div id="DashProtBar" class="prog-fill bg-blue"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Karbonhidrat</span><strong id="DashCarbText">0 / 280 g</strong></div>
+              <div class="prog"><div id="DashCarbBar" class="prog-fill bg-amber"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Su Tüketimi</span><strong id="DashWaterText">0 / 3000 ml</strong></div>
+              <div class="prog"><div id="DashWaterBar" class="prog-fill bg-cyan"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Smart Feedback -->
+        <div class="card">
+          <h2>Akıllı Geri Dönütler</h2>
+          <div id="DashboardFeedbackPanel" class="feedback-list"></div>
+        </div>
+
+        <!-- Plan Summary -->
+        <div class="card">
+          <div class="card-head">
+            <h2>📋 Kişisel Program Özeti</h2>
+            <button id="OpenOnboardingDashBtn" class="btn btn-sec btn-sm" type="button">🔄 Tanışmayı Aç</button>
+          </div>
+          <pre id="DashCustomPlanText" class="plan-box"></pre>
+        </div>
+      </section>
+
+      <!-- 2. GERİ DÖNÜT & KARNE -->
+      <section id="view-Feedback" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h1>Geri Dönüt &amp; Karne</h1>
+            <p class="muted">Beslenme, su, İtiş/Çekiş dengesi ve ağırlık artışı karnen.</p>
+          </div>
+          <button id="FbCopyReportBtn" class="btn btn-sec btn-sm" type="button">📋 Rapor Kopyala</button>
+        </div>
+
+        <div class="card">
+          <div class="score-row">
+            <div class="score-badge">
+              <div class="eyebrow">GÜN SKORU</div>
+              <div id="FbGradeText" class="score-grade">D</div>
+              <div id="FbTotalScoreText" class="score-sub">0 / 100</div>
+            </div>
+            <div class="score-info">
+              <div id="FbHeadlineText" class="score-headline"></div>
+            </div>
+          </div>
+          <div class="bars-grid" style="margin-top:12px;">
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Kalori Uyumu</span><strong id="FbCalScoreText">0 / 30</strong></div>
+              <div class="prog"><div id="FbCalScoreBar" class="prog-fill bg-green"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Protein Hedefi</span><strong id="FbProtScoreText">0 / 35</strong></div>
+              <div class="prog"><div id="FbProtScoreBar" class="prog-fill bg-blue"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Su Tüketimi</span><strong id="FbWaterScoreText">0 / 15</strong></div>
+              <div class="prog"><div id="FbWaterScoreBar" class="prog-fill bg-cyan"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Haftalık Spor</span><strong id="FbWorkoutScoreText">0 / 20</strong></div>
+              <div class="prog"><div id="FbWorkoutScoreBar" class="prog-fill bg-amber"></div></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>🔍 Kapsamlı Akıllı Geri Dönütler</h2>
+          <div id="FbDetailedInsightsPanel" class="feedback-list"></div>
+        </div>
+
+        <div class="card">
+          <h2>💪 Son 7 Gün Kas Grubu Set Hacmi</h2>
+          <div id="FbMuscleVolumePanel" class="bars-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2>📈 Sıradaki Antrenman Hedeflerin</h2>
+          <div id="FbNextTargetsList" class="cards-stack"></div>
+        </div>
+      </section>
+
+      <!-- 3. BESLENME -->
+      <section id="view-Nutrition" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h1>Beslenme</h1>
+            <p id="NutRemainingBannerText" class="banner-ok"></p>
+          </div>
+          <div class="date-nav">
+            <button id="NutPrevDayBtn" class="btn btn-sec btn-sm" type="button">◀</button>
+            <div id="NutDateLabel" class="date-pill"></div>
+            <button id="NutNextDayBtn" class="btn btn-sec btn-sm" type="button">▶</button>
+            <button id="NutTodayBtn" class="btn btn-sec btn-sm" type="button">Bugün</button>
+          </div>
+        </div>
+
+        <!-- 1) Macros + Water -->
+        <div class="card">
+          <div class="bars-grid">
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Kalori</span><strong id="NutCalText">0 / 2500 kcal</strong></div>
+              <div class="prog"><div id="NutCalBar" class="prog-fill bg-green"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Protein</span><strong id="NutProtText">0 / 140 g</strong></div>
+              <div class="prog"><div id="NutProtBar" class="prog-fill bg-blue"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Karbonhidrat</span><strong id="NutCarbText">0 / 280 g</strong></div>
+              <div class="prog"><div id="NutCarbBar" class="prog-fill bg-amber"></div></div>
+            </div>
+            <div class="bar-item">
+              <div class="bar-lbl"><span>Yağ</span><strong id="NutFatText">0 / 75 g</strong></div>
+              <div class="prog"><div id="NutFatBar" class="prog-fill bg-rose"></div></div>
+            </div>
+          </div>
+          <div class="water-box">
+            <div class="bar-lbl"><span>💧 Su Takibi</span><strong id="NutWaterText" class="c-blue">0 / 3000 ml</strong></div>
+            <div class="prog" style="margin-bottom:10px;"><div id="NutWaterBar" class="prog-fill bg-cyan"></div></div>
+            <div class="btn-row">
+              <button class="btn btn-sec btn-sm water-adj" data-delta="250" type="button">+250 ml</button>
+              <button class="btn btn-sec btn-sm water-adj" data-delta="500" type="button">+500 ml</button>
+              <button class="btn btn-sec btn-sm water-adj" data-delta="-250" type="button">-250 ml</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2) 1-Click Routine Meals -->
+        <div class="card card-green">
+          <div class="card-head">
+            <div>
+              <h2 class="c-green">⚡ Tek Tıkla Rutin Öğünlerim</h2>
+              <p class="muted small">Basınca seçili güne anında eklenir.</p>
+            </div>
+            <button id="ToggleRoutineEditorBtn" class="btn btn-sec btn-sm" type="button">⚙️ Düzenle</button>
+          </div>
+          <div id="QuickRoutineButtonsPanel" class="routine-grid"></div>
+
+          <!-- Collapsible Routine Editor -->
+          <div id="RoutineSetupPanel" class="sub-panel hidden">
+            <div class="card-head">
+              <strong class="c-blue">Rutin Öğün Ekle / Düzenle</strong>
+              <div class="btn-row">
+                <button id="FillSampleRoutineBtn" class="btn btn-sec btn-sm" type="button">🧪 Örnek</button>
+                <button id="CloseRoutineEditorBtn" class="btn btn-sec btn-sm" type="button">Kapat ✕</button>
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div>
+                <label>Öğün</label>
+                <select id="RoutineMealTypeCombo">
+                  <option>Kahvaltı</option><option>Öğle</option><option>Akşam</option><option>Ara Öğün</option>
+                </select>
+              </div>
+              <div>
+                <label>Buton Adı</label>
+                <input id="RoutineNameBox" type="text" placeholder="Örn: Yulaflı Karışım" />
+              </div>
+            </div>
+            <label>İçindekiler (Örn: 1 ölçek whey 4 yk yulaf 1 tk chia 4 yk yoğurt 1 tk bal)</label>
+            <textarea id="RoutineRawInputBox" rows="2"></textarea>
+            <div id="RoutinePreviewText" class="preview-line"></div>
+            <div class="btn-row" style="margin-top:8px;">
+              <button id="AddRoutineMealBtn" class="btn btn-pri" type="button">+ Rutine Ekle</button>
+            </div>
+            <div id="RoutineSetupList" class="cards-stack" style="margin-top:10px;"></div>
+          </div>
+        </div>
+
+        <!-- 3) Extra Food / Coffee / Mix / Manual (3 Tabs) -->
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>➕ Ekstra Yiyecek &amp; İçecek</h2>
+              <p class="muted small">Kahveler, atıştırmalıklar veya karışımlar.</p>
+            </div>
+          </div>
+          <div class="seg-tabs">
+            <button id="ExtraTabLibraryBtn" class="seg-btn active" data-mode="Library" type="button">🥣 Besin &amp; Kahve (180)</button>
+            <button id="ExtraTabMixBtn" class="seg-btn" data-mode="Mix" type="button">⚡ Karışım Yaz</button>
+            <button id="ExtraTabManualBtn" class="seg-btn" data-mode="Manual" type="button">✍️ Manuel</button>
+          </div>
+
+          <!-- Tab 1: Library -->
+          <div id="ExtraLibraryPanel" class="extra-pane">
+            <div id="FoodCategoryPanel" class="chip-scroll">
+              <button class="chip active" data-cat="Tümü">Tümü</button>
+              <button class="chip" data-cat="Kahve &amp; İçecek">☕ Kahve &amp; İçecek</button>
+              <button class="chip" data-cat="Favorilerim">⭐ Favorilerim</button>
+              <button class="chip" data-cat="Protein">Protein</button>
+              <button class="chip" data-cat="Karbonhidrat">Karbonhidrat</button>
+              <button class="chip" data-cat="Süt &amp; Peynir">Süt &amp; Peynir</button>
+              <button class="chip" data-cat="Yemek / Öğün">Yemek / Öğün</button>
+              <button class="chip" data-cat="Atıştırmalık &amp; Tatlı">Atıştırmalık &amp; Tatlı</button>
+              <button class="chip" data-cat="Yağ &amp; Kuruyemiş">Yağ &amp; Kuruyemiş</button>
+              <button class="chip" data-cat="Meyve &amp; Sebze">Meyve &amp; Sebze</button>
+            </div>
+            <label>Ara (örn: mocha, waspco, cips)</label>
+            <input id="FoodSearchBox" type="search" placeholder="Besin veya kahve ara..." />
+
+            <label>Besin / Kahve Seç</label>
+            <select id="FoodPresetCombo"></select>
+
+            <div class="form-grid-2">
+              <div>
+                <label>Öğün</label>
+                <select id="PresetMealTypeCombo">
+                  <option>Kahvaltı</option><option>Öğle</option><option>Akşam</option><option selected>Ara Öğün</option>
+                </select>
+              </div>
+              <div>
+                <label id="PresetUnitLabel">Miktar (g)</label>
+                <input id="PresetAmountBox" type="number" step="0.1" inputmode="decimal" value="100" />
+              </div>
+            </div>
+            <div id="PresetPreviewText" class="preview-line"></div>
+            <div class="btn-row" style="margin-top:8px;">
+              <button id="QuickAddPresetBtn" class="btn btn-pri" type="button">+ Ekle</button>
+              <button id="AppendPresetToMixBtn" class="btn btn-sec btn-sm" type="button">+ Karışıma At</button>
+              <button id="FillMealFromPresetBtn" class="btn btn-sec btn-sm" type="button">Manuel Doldur</button>
+              <button id="DeleteCustomFoodBtn" class="btn btn-danger btn-sm hidden" type="button">Favoriyi Sil</button>
+            </div>
+          </div>
+
+          <!-- Tab 2: Smart Mix -->
+          <div id="ExtraMixPanel" class="extra-pane hidden">
+            <div class="card-head">
+              <span class="muted small">Örn: 1 mocha 1 waspco protein bar</span>
+              <button id="FillSampleMixBtn" class="btn btn-sec btn-sm" type="button">🧪 Örnek</button>
+            </div>
+            <div class="form-grid-2">
+              <div>
+                <label>Öğün</label>
+                <select id="SmartMixMealTypeCombo">
+                  <option>Kahvaltı</option><option selected>Öğle</option><option>Akşam</option><option>Ara Öğün</option>
+                </select>
+              </div>
+              <div>
+                <label>Öğün Adı (Opsiyonel)</label>
+                <input id="SmartMixNameBox" type="text" placeholder="Örn: Öğle Karışımı" />
+              </div>
+            </div>
+            <label>Yediklerini yaz</label>
+            <textarea id="SmartMixInputBox" rows="3" placeholder="Örn: 250 gr tavuk göğsü 150 gr pirinç pilavı 1 yk zeytinyağı"></textarea>
+            <div id="ParsedMixList" class="cards-stack" style="margin-top:8px;"></div>
+            <div id="SmartMixTotalText" class="preview-ok">Yukarıya yazınca toplam kalori ve makrolar görünür.</div>
+            <div id="SmartMixUnmatchedText" class="preview-warn hidden"></div>
+            <div id="SmartMixFeedbackText" class="muted small hidden" style="margin-top:4px;"></div>
+            <div class="btn-row" style="margin-top:10px;">
+              <button id="AddMixCombinedBtn" class="btn btn-pri" type="button">+ Karışım Ekle</button>
+              <button id="AddMixSeparatelyBtn" class="btn btn-sec btn-sm" type="button">+ Ayrı Ekle</button>
+              <button id="SaveMixToRoutineBtn" class="btn btn-sec btn-sm" type="button">⭐ Rutine Kaydet</button>
+              <button id="ClearMixInputBtn" class="btn btn-sec btn-sm" type="button">Temizle</button>
+            </div>
+          </div>
+
+          <!-- Tab 3: Manual -->
+          <div id="ExtraManualPanel" class="extra-pane hidden">
+            <div class="form-grid-2">
+              <div>
+                <label>Öğün</label>
+                <select id="MealTypeCombo">
+                  <option>Kahvaltı</option><option selected>Öğle</option><option>Akşam</option><option>Ara Öğün</option>
+                </select>
+              </div>
+              <div>
+                <label>Porsiyon Notu</label>
+                <input id="MealPortionBox" type="text" placeholder="Örn: 1 adet" />
+              </div>
+            </div>
+            <label>Yiyecek Adı</label>
+            <input id="MealFoodBox" type="text" placeholder="Yiyecek adı..." />
+            <div class="form-grid-4">
+              <div><label>Kalori</label><input id="MealCalBox" type="number" inputmode="numeric" value="0" /></div>
+              <div><label>Protein</label><input id="MealProtBox" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+              <div><label>Karb</label><input id="MealCarbBox" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+              <div><label>Yağ</label><input id="MealFatBox" type="number" step="0.1" inputmode="decimal" value="0" /></div>
+            </div>
+            <label class="check-row"><input id="SaveAsCustomFoodCheck" type="checkbox" /> ⭐ Favorilerime kaydet</label>
+            <button id="AddManualMealBtn" class="btn btn-pri btn-full" type="button" style="margin-top:8px;">+ Öğün Ekle</button>
+          </div>
+        </div>
+
+        <!-- 4) Meals List -->
+        <div class="card">
+          <h2 id="MealsListHeaderText">📋 Günün Öğünleri (0 kayıt)</h2>
+          <div id="MealsListPanel" class="cards-stack"></div>
+        </div>
+      </section>
+
+      <!-- 4. ANTRENMAN -->
+      <section id="view-Workout" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h1>Antrenman</h1>
+            <p id="WorkoutDateLabel" class="c-blue"></p>
+          </div>
+          <div class="date-nav">
+            <button id="WorkoutPrevWeekBtn" class="btn btn-sec btn-sm" type="button">◀ Hafta</button>
+            <button id="WorkoutTodayBtn" class="btn btn-sec btn-sm" type="button">Bugün</button>
+            <button id="WorkoutNextWeekBtn" class="btn btn-sec btn-sm" type="button">Hafta ▶</button>
+          </div>
+        </div>
+
+        <!-- Weekly Strip -->
+        <div class="card" style="padding:8px;">
+          <div id="WorkoutWeekStripGrid" class="week-strip"></div>
+        </div>
+
+        <!-- 1-Click Splits + Weight -->
+        <div class="card card-green">
+          <h2>Tek Tıkla Gününü Seç (Son Kiloların Otomatik Gelir)</h2>
+          <div class="split-grid" style="margin-top:8px;">
+            <button class="btn split-push" data-split="İtiş" type="button">🔥 İtiş Günü</button>
+            <button class="btn split-pull" data-split="Çekiş" type="button">💪 Çekiş Günü</button>
+            <button class="btn split-upper" data-split="Üst Vücut" type="button">⚡ Üst Vücut</button>
+            <button id="MarkRestDayBtn" class="btn btn-sec" type="button">☕ OFF (Dinlenme)</button>
+          </div>
+          <div class="inline-weight-row" style="margin-top:10px;">
+            <input id="WorkoutQuickWeightBox" type="number" step="0.1" inputmode="decimal" placeholder="Bugünkü kilon (kg)" />
+            <button id="WorkoutQuickWeightBtn" class="btn btn-sec btn-sm" type="button">⚖️ Tartıyı Kaydet</button>
+          </div>
+        </div>
+
+        <!-- Rest Day Banner -->
+        <div id="RestDayBanner" class="card card-amber hidden">
+          <h2 class="c-amber">☕ Dinlenme Günü (OFF)</h2>
+          <p class="muted small" style="margin:6px 0 10px;">Kasların toparlanıyor. İstersen yukarıdan İtiş/Çekiş/Üst Vücut seçerek antrenmana çevirebilirsin.</p>
+          <button id="RemoveOffBtn" class="btn btn-danger btn-sm" type="button">OFF İşaretini Kaldır</button>
+        </div>
+
+        <!-- Exercises Card -->
+        <div id="WorkoutExercisesCard" class="card">
+          <div class="card-head">
+            <div>
+              <h2>Günün Hareketleri</h2>
+              <p id="WorkoutSummaryText" class="c-green small" style="font-weight:600;"></p>
+            </div>
+            <button id="SaveGridChangesBtn" class="btn btn-pri btn-sm" type="button">💾 Kaydet</button>
+          </div>
+          <div id="WorkoutExercisesList" class="cards-stack"></div>
+          <div id="WorkoutLiveFeedbackText" class="preview-line" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- Extra Exercise -->
+        <div class="card">
+          <div class="card-head">
+            <h2>Ekstra Hareket Ekle (20 Hareket)</h2>
+            <span id="ExerciseHintText" class="c-blue small"></span>
+          </div>
+          <div class="form-grid-2">
+            <div>
+              <label>Hareket Adı</label>
+              <select id="ExerciseNameSelect"></select>
+            </div>
+            <div>
+              <label>Kas Grubu</label>
+              <select id="MuscleGroupCombo">
+                <option>Göğüs</option><option>Sırt</option><option>Omuz</option><option>Arka Kol</option><option>Ön Kol</option><option>Bacak</option><option>Karın</option>
+              </select>
+            </div>
+          </div>
+          <label>Özel hareket yazmak istersen (opsiyonel)</label>
+          <input id="CustomExerciseNameInput" type="text" placeholder="Listede yoksa buraya yaz..." />
+          <div class="form-grid-3">
+            <div><label>Set</label><input id="ExerciseSetsBox" type="number" inputmode="numeric" value="4" /></div>
+            <div><label>Tekrar</label><input id="ExerciseRepsBox" type="number" inputmode="numeric" value="10" /></div>
+            <div><label>Ağırlık (kg)</label><input id="ExerciseWeightBox" type="number" step="0.5" inputmode="decimal" value="40" /></div>
+          </div>
+          <button id="AddExerciseBtn" class="btn btn-pri btn-full" type="button" style="margin-top:8px;">+ Hareket Ekle</button>
+        </div>
+
+        <!-- Session Details -->
+        <div class="card">
+          <h2>Seans Detayları</h2>
+          <label>Antrenman Başlığı</label>
+          <input id="WorkoutTitleBox" type="text" value="İtiş Günü" />
+          <div class="form-grid-2">
+            <div><label>Süre (dk)</label><input id="WorkoutDurationBox" type="number" inputmode="numeric" value="60" /></div>
+            <div>
+              <label>Enerji (1-5)</label>
+              <select id="WorkoutEnergyCombo">
+                <option value="1">1 - Çok Düşük</option><option value="2">2 - Düşük</option><option value="3">3 - Normal</option><option value="4" selected>4 - İyi</option><option value="5">5 - Süper</option>
+              </select>
+            </div>
+          </div>
+          <label>Notlar</label>
+          <input id="WorkoutNotesBox" type="text" placeholder="Seans notu..." />
+          <div class="btn-row" style="margin-top:10px;">
+            <button id="SaveWorkoutMetaBtn" class="btn btn-sec btn-sm" type="button">Detayı Kaydet</button>
+            <button id="CopyPrevWorkoutBtn" class="btn btn-sec btn-sm" type="button">Önceki Aynı Antrenmanı Kopyala</button>
+            <button id="DeleteWorkoutSessionBtn" class="btn btn-danger btn-sm" type="button">Günün Kaydını Sil</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. TAKVİM & ANALİZ -->
+      <section id="view-Analytics" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h1>Takvim &amp; Analiz</h1>
+            <p class="muted">Antrenman günlerin, OFF günlerin ve grafiklerin.</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2 id="CalendarMonthText">Kasım 2026</h2>
+            <div class="btn-row">
+              <button id="CalPrevMonthBtn" class="btn btn-sec btn-sm" type="button">◀</button>
+              <button id="CalNextMonthBtn" class="btn btn-sec btn-sm" type="button">▶</button>
+            </div>
+          </div>
+          <div class="cal-legend">🟢 Spor &nbsp;&nbsp; ☕ OFF &nbsp;&nbsp; 🔵 Beslenme</div>
+          <div class="cal-weekdays">
+            <span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span>Cmt</span><span>Paz</span>
+          </div>
+          <div id="CalendarGrid" class="cal-grid"></div>
+        </div>
+
+        <div class="card">
+          <h2 id="CalDetailDateText">Seçili Gün</h2>
+          <pre id="CalDetailBodyText" class="plan-box"></pre>
+          <div class="btn-row" style="margin-top:8px;">
+            <button id="CalOpenWorkoutBtn" class="btn btn-pri btn-sm" type="button">Antrenmana Git</button>
+            <button id="CalOpenNutritionBtn" class="btn btn-sec btn-sm" type="button">Beslenmeye Git</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Son 14 Gün Kalori (kcal)</h2>
+          <div id="CaloriesChartWrap" class="svg-wrap"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Hareket Ağırlığı (kg)</h2>
+            <select id="AnalyticsExerciseCombo" style="width:auto; min-width:150px;"></select>
+          </div>
+          <div id="ExerciseChartWrap" class="svg-wrap"></div>
+        </div>
+
+        <div class="card">
+          <h2>Kilo Değişimi (kg)</h2>
+          <div id="WeightChartWrap" class="svg-wrap"></div>
+        </div>
+
+        <div class="card">
+          <h2>Kişisel Rekorlar (PR)</h2>
+          <div id="PrListPanel" class="cards-stack"></div>
+        </div>
+      </section>
+
+      <!-- 6. HEDEFLER & PROFIL -->
+      <section id="view-Profile" class="tab-view">
+        <div class="page-head">
+          <div>
+            <h1>Hedefler &amp; Profil</h1>
+            <p class="muted">Tüm hedeflerini düzenle ve kilo geçmişini takip et.</p>
+          </div>
+          <button id="OpenOnboardingProfBtn" class="btn btn-sec btn-sm" type="button">🔄 Tanışma</button>
+        </div>
+
+        <div class="card">
+          <h2>Kişisel Bilgiler &amp; Günlük Hedefler</h2>
+          <div class="form-grid-2">
+            <div><label>Ad / Hitap</label><input id="ProfNameBox" type="text" /></div>
+            <div><label>Yaş</label><input id="ProfAgeBox" type="number" inputmode="numeric" /></div>
+            <div><label>Boy (cm)</label><input id="ProfHeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+            <div><label>Güncel Kilo (kg)</label><input id="ProfWeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+            <div><label>Hedef Kilo (kg)</label><input id="ProfTargetWeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+            <div>
+              <label>Ana Hedef</label>
+              <select id="ProfGoalCombo">
+                <option>Kas Kazanımı (Bulk)</option><option>Yağ Yakımı (Cut)</option><option>Güç Artışı</option><option>Form Koruma</option>
+              </select>
+            </div>
+            <div><label>Haftalık Spor (gün)</label><input id="ProfWeeklyWorkoutsBox" type="number" inputmode="numeric" /></div>
+            <div><label>Su Hedefi (ml)</label><input id="ProfWaterBox" type="number" inputmode="numeric" /></div>
+            <div><label>Kalori (kcal)</label><input id="ProfCalBox" type="number" inputmode="numeric" /></div>
+            <div><label>Protein (g)</label><input id="ProfProtBox" type="number" inputmode="numeric" /></div>
+            <div><label>Karb (g)</label><input id="ProfCarbBox" type="number" inputmode="numeric" /></div>
+            <div><label>Yağ (g)</label><input id="ProfFatBox" type="number" inputmode="numeric" /></div>
+          </div>
+          <div class="btn-row" style="margin-top:10px;">
+            <button id="AutoCalcMacrosBtn" class="btn btn-sec btn-sm" type="button">⚡ Otomatik Öner</button>
+            <button id="SaveProfileBtn" class="btn btn-pri" type="button">💾 Hedefleri Kaydet</button>
+          </div>
+        </div>
+
+        <div class="card card-blue">
+          <div class="card-head">
+            <h2>⚖️ Kilo Takibi</h2>
+            <span id="WeightTrendSummaryText" class="c-green small" style="font-weight:600;"></span>
+          </div>
+          <div class="form-grid-2">
+            <div><label>Tarih</label><input id="WeightDateBox" type="date" /></div>
+            <div><label>Kilo (kg)</label><input id="WeightInputBox" type="number" step="0.1" inputmode="decimal" /></div>
+          </div>
+          <label>Not</label>
+          <input id="WeightNoteBox" type="text" placeholder="Örn: Spor öncesi" />
+          <button id="AddWeightBtn" class="btn btn-pri btn-full" type="button" style="margin-top:8px;">+ Kilo Kaydet</button>
+          <div id="WeightHistoryList" class="cards-stack" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="card">
+          <h2>Veri Yedekleme &amp; Antigravity Raporu</h2>
+          <p class="muted small" style="margin-bottom:8px;">Tüm verilerin telefonunun hafızasında saklanır. PC sürümüyle aynı JSON formatındadır.</p>
+          <div class="btn-row">
+            <button id="ProfCopyReportBtn" class="btn btn-pri btn-sm" type="button">📋 Rapor Kopyala</button>
+            <button id="DownloadBackupBtn" class="btn btn-sec btn-sm" type="button">💾 Yedek İndir (.json)</button>
+            <label class="btn btn-sec btn-sm file-btn">📂 Yedek Yükle<input id="UploadBackupInput" type="file" accept=".json,application/json" hidden /></label>
+            <button id="ResetAllDataBtn" class="btn btn-danger btn-sm" type="button">🗑️ Sıfırla</button>
+          </div>
+          <textarea id="ReportPreviewBox" rows="6" readonly style="margin-top:10px; font-family:monospace; font-size:12px;"></textarea>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="Dashboard" type="button"><span>🏠</span><small>Özet</small></button>
+      <button class="nav-btn" data-tab="Feedback" type="button"><span>🧠</span><small>Karne</small></button>
+      <button class="nav-btn" data-tab="Nutrition" type="button"><span>🥗</span><small>Beslenme</small></button>
+      <button class="nav-btn" data-tab="Workout" type="button"><span>🏋️</span><small>Antrenman</small></button>
+      <button class="nav-btn" data-tab="Analytics" type="button"><span>📊</span><small>Takvim</small></button>
+      <button class="nav-btn" data-tab="Profile" type="button"><span>🎯</span><small>Profil</small></button>
+    </nav>
+  </div>
+
+  <!-- Toast -->
+  <div id="ToastBox" class="toast hidden"></div>
+
+  <!-- 2-Step Onboarding Modal -->
+  <div id="OnboardingModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="card-head">
+        <div>
+          <h2>👋 GymTakip'e Hoş Geldin!</h2>
+          <p class="muted small">Hedeflerini gir, makro ve antrenman planını hazırlayalım.</p>
+        </div>
+        <span id="OnboardStepBadge" class="badge-green">Adım 1 / 2</span>
+      </div>
+
+      <div id="OnboardStep1">
+        <div class="form-grid-2">
+          <div><label>Adın / Hitap</label><input id="OnboardNameBox" type="text" /></div>
+          <div><label>Cinsiyet</label><select id="OnboardGenderCombo"><option>Erkek</option><option>Kadın</option></select></div>
+          <div><label>Yaş</label><input id="OnboardAgeBox" type="number" inputmode="numeric" /></div>
+          <div><label>Boy (cm)</label><input id="OnboardHeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+          <div><label>Güncel Kilo (kg)</label><input id="OnboardWeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+          <div><label>Hedef Kilo (kg)</label><input id="OnboardTargetWeightBox" type="number" step="0.1" inputmode="decimal" /></div>
+          <div>
+            <label>Ana Hedef</label>
+            <select id="OnboardGoalCombo">
+              <option>Kas Kazanımı (Bulk)</option><option>Yağ Yakımı (Cut)</option><option>Güç Artışı</option><option>Form Koruma</option>
+            </select>
+          </div>
+          <div>
+            <label>Spor Geçmişi</label>
+            <select id="OnboardExperienceCombo">
+              <option>Yeni Başlayan</option><option>Orta Seviye</option><option>İleri Seviye</option>
+            </select>
+          </div>
+          <div>
+            <label>Spor Yeri</label>
+            <select id="OnboardLocationCombo">
+              <option>Spor Salonu</option><option>Evde Ekipmanlı</option><option>Evde Vücut Ağırlığı</option>
+            </select>
+          </div>
+          <div><label>Haftalık Gün</label><input id="OnboardWeeklyDaysBox" type="number" inputmode="numeric" value="4" /></div>
+        </div>
+      </div>
+
+      <div id="OnboardStep2" class="hidden">
+        <label>Ortalama Uyku (saat)</label>
+        <input id="OnboardSleepBox" type="number" step="0.5" inputmode="decimal" value="7.5" />
+        <label>Genel hayatın &amp; rutinin</label>
+        <textarea id="OnboardLifeStoryBox" rows="3"></textarea>
+        <label>Beslenme alışkanlıkların</label>
+        <textarea id="OnboardFoodPrefBox" rows="2"></textarea>
+        <label>Sakatlık / Kısıtlar (varsa)</label>
+        <textarea id="OnboardLimitationsBox" rows="2"></textarea>
+      </div>
+
+      <div class="card-head" style="margin-top:14px;">
+        <button id="OnboardSkipBtn" class="btn btn-sec btn-sm" type="button">Şimdilik Geç</button>
+        <div class="btn-row">
+          <button id="OnboardBackBtn" class="btn btn-sec btn-sm hidden" type="button">◀ Geri</button>
+          <button id="OnboardNextBtn" class="btn btn-pri btn-sm" type="button">İleri ▶</button>
+          <button id="OnboardFinishBtn" class="btn btn-pri btn-sm hidden" type="button">✨ Başla</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./foods.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
