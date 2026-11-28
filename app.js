@@ -1,6 +1,8 @@
-// GymTakip v6.1 — Mobil PWA Ana Uygulama (Sade Takip + Set-Set Antrenman)
+// GymTakip v7.0 — Mobil PWA Ana Uygulama Kontrolcüsü (Tüm Onaylı 28 Özellik)
 (() => {
   const E = window.GymEngine;
+  const S = window.GymScience;
+  const V = window.GymVault;
   const STORAGE_KEY = 'gymtakip_data_v6';
 
   const $ = (id) => document.getElementById(id);
@@ -16,6 +18,9 @@
       Profile: {
         OnboardingCompleted: true,
         GoalsEnabled: false,
+        PauseMode: 'none',
+        FoodPrices: {},
+        Experiments: [],
         NutritionRoutineSetupDone: true,
         RoutineDefaultsInitializedV6: true,
         LastDailyRoutinePromptDate: '',
@@ -71,8 +76,11 @@
           ? parsed.RoutineMeals
           : base.RoutineMeals
       };
-      // Eski kullanıcıda GoalsEnabled açık değilse kapalı kalsın, her açılış pop-up'ı hiç gelmesin
       merged.Profile.OnboardingCompleted = true;
+      if (!Array.isArray(merged.Profile.Experiments)) merged.Profile.Experiments = [];
+      if (!merged.Profile.FoodPrices || typeof merged.Profile.FoodPrices !== 'object') merged.Profile.FoodPrices = {};
+      if (!merged.Profile.PauseMode) merged.Profile.PauseMode = 'none';
+
       for (const cf of merged.CustomFoods) {
         cf.IsCustom = true;
         if (!cf.Category) cf.Category = 'Favorilerim';
@@ -95,6 +103,8 @@
   const builtInPresets = E.toFoodPresets();
   let data = loadData();
   let activeTab = 'Dashboard';
+  let activeFbSub = 'bilim';
+  let activeAnSub = 'cal';
   let nutritionDate = E.toIsoDate(new Date());
   let workoutDate = E.toIsoDate(new Date());
   const nowDt = new Date();
@@ -106,10 +116,22 @@
   let routineEditorOpen = false;
   let goalsPanelOpen = false;
   let reportPreviewOpen = false;
+  let priceEditorOpen = false;
   let lastParsedMix = E.parseTurkishMeal('');
   let lastParsedRoutine = E.parseTurkishMeal('');
   let currentFilteredPresets = [];
+  let cachedVaultPhotos = [];
   let toastTimer = null;
+
+  // Live Workout Session Chrono (#8)
+  let liveSessionStartMs = null;
+  let liveChronoInterval = null;
+
+  // Rest Timer (#1 + #31)
+  let restRemainingSec = 0;
+  let restInterval = null;
+  let restExName = '';
+  let restNextHint = '';
 
   function showToast(msg) {
     const box = $('ToastBox');
@@ -117,6 +139,56 @@
     box.classList.remove('hidden');
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => box.classList.add('hidden'), 2600);
+  }
+
+  function playBeep() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } catch { }
+    try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch { }
+  }
+
+  function startRestTimer(seconds, exName, nextHint) {
+    if (restInterval) clearInterval(restInterval);
+    restRemainingSec = Math.max(5, Math.round(seconds));
+    restExName = exName || 'Dinlenme';
+    restNextHint = nextHint || '';
+    updateRestBarUi();
+    $('RestTimerBar').classList.remove('hidden');
+
+    restInterval = setInterval(() => {
+      restRemainingSec--;
+      if (restRemainingSec <= 0) {
+        clearInterval(restInterval);
+        restInterval = null;
+        $('RestTimerBar').classList.add('hidden');
+        playBeep();
+        showToast(`⏱️ Dinlenme bitti! Sıra: ${restExName}`);
+      } else {
+        updateRestBarUi();
+      }
+    }, 1000);
+  }
+
+  function updateRestBarUi() {
+    const m = Math.floor(restRemainingSec / 60);
+    const s = restRemainingSec % 60;
+    $('RestTimerValue').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    $('RestTimerExName').textContent = restExName;
+    $('RestTimerNextSetHint').textContent = restNextHint;
+    $('RestTimerNextSetHint').classList.toggle('hidden', !restNextHint);
   }
 
   function saveAndRefresh(msg) {
@@ -135,6 +207,28 @@
     });
     window.scrollTo({ top: 0, behavior: 'instant' });
     if (tab === 'Analytics') refreshAnalytics();
+    if (tab === 'Feedback') refreshFeedback();
+  }
+
+  function switchFbSub(sub) {
+    activeFbSub = sub;
+    $('FbPaneBilim').classList.toggle('hidden', sub !== 'bilim');
+    $('FbPaneKas').classList.toggle('hidden', sub !== 'kas');
+    $('FbPaneKart').classList.toggle('hidden', sub !== 'kart');
+    $('FbSubBilimBtn').classList.toggle('active', sub === 'bilim');
+    $('FbSubKasBtn').classList.toggle('active', sub === 'kas');
+    $('FbSubKartBtn').classList.toggle('active', sub === 'kart');
+  }
+
+  function switchAnSub(sub) {
+    activeAnSub = sub;
+    $('AnPaneCal').classList.toggle('hidden', sub !== 'cal');
+    $('AnPaneVault').classList.toggle('hidden', sub !== 'vault');
+    $('AnPaneBudget').classList.toggle('hidden', sub !== 'budget');
+    $('AnSubCalBtn').classList.toggle('active', sub === 'cal');
+    $('AnSubVaultBtn').classList.toggle('active', sub === 'vault');
+    $('AnSubBudgetBtn').classList.toggle('active', sub === 'budget');
+    if (sub === 'vault') loadAndRenderVault();
   }
 
   function renderFeedbackCards(container, items) {
@@ -161,19 +255,16 @@
     const fPct = totalMacroCal > 0 ? Math.max(0, 100 - pPct - cPct) : 0;
 
     const r = 46;
-    const C = 2 * Math.PI * r; // ~289.027
+    const C = 2 * Math.PI * r;
     const pLen = totalMacroCal > 0 ? (pCal / totalMacroCal) * C : 0;
     const cLen = totalMacroCal > 0 ? (cCal / totalMacroCal) * C : 0;
     const fLen = totalMacroCal > 0 ? Math.max(0, C - pLen - cLen) : 0;
 
-    const cOffset = -pLen;
-    const fOffset = -(pLen + cLen);
-
     const segmentsSvg = totalMacroCal > 0
       ? `
         <circle cx="62" cy="62" r="${r}" fill="none" stroke="#38BDF8" stroke-width="11" stroke-dasharray="${pLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="0" />
-        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F59E0B" stroke-width="11" stroke-dasharray="${cLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${cOffset.toFixed(2)}" />
-        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F43F5E" stroke-width="11" stroke-dasharray="${fLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${fOffset.toFixed(2)}" />
+        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F59E0B" stroke-width="11" stroke-dasharray="${cLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-pLen).toFixed(2)}" />
+        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F43F5E" stroke-width="11" stroke-dasharray="${fLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-(pLen + cLen)).toFixed(2)}" />
       `
       : '';
 
@@ -230,6 +321,11 @@
     const streak = E.getActiveStreakDays(data, today);
     const p = data.Profile;
 
+    const pauseLabels = { exam: '📚 Sınav Haftası', sick: '🤒 Hastalık', vacation: '🏖️ Tatil' };
+    const pauseActive = p.PauseMode && p.PauseMode !== 'none';
+    $('PauseModeTopBadge').textContent = pauseLabels[p.PauseMode] || '🛡️ Mola';
+    $('PauseModeTopBadge').classList.toggle('hidden', !pauseActive);
+
     $('TopUserSubtitle').textContent = p.GoalsEnabled ? `${p.Name || 'Sporcu'} • Hedef Modu` : `${p.Name || 'Sporcu'} • Sade Takip`;
     $('DashGreetingText').textContent = p.Name && p.Name !== 'Sporcu' ? `Merhaba, ${p.Name}!` : 'Merhaba!';
     $('DashDateText').textContent = E.formatTurkishDate(today);
@@ -238,31 +334,192 @@
     $('DashWaterChipVal').textContent = sum.waterMl;
 
     $('KpiWorkoutVal').textContent = `${weeklyCount} gün`;
-    $('KpiStreakSub').textContent = `${weeklyOffs} OFF • Seri: ${streak} gün`;
+    $('KpiStreakSub').textContent = `${weeklyOffs} OFF • Seri: ${streak} gün${pauseActive ? ' (Donduruldu)' : ''}`;
 
-    const weights = [...data.WeightHistory].sort((a, b) => b.Date.localeCompare(a.Date));
-    const latestW = weights.length > 0 ? weights[0].WeightKg : p.CurrentWeightKg;
+    const wAvg = S.get7DayMovingAverageWeight(data, today);
+    const latestW = wAvg.latest ? wAvg.latest.WeightKg : p.CurrentWeightKg;
     $('KpiWeightVal').textContent = `${latestW} kg`;
-    $('KpiWeightSub').textContent = weights.length > 0 ? `Son ölçüm: ${weights[0].Date}` : 'Henüz tartı girilmedi';
-    if (!$('DashQuickWeightBox').value && weights.length > 0) $('DashQuickWeightBox').value = latestW;
+    $('KpiWeightSub').textContent = wAvg.currentAvg !== null
+      ? `7g Ort: ${wAvg.currentAvg} kg${wAvg.weeklyDelta !== null ? ` (${wAvg.weeklyDelta >= 0 ? '+' : ''}${wAvg.weeklyDelta} kg/hf)` : ''}`
+      : 'Henüz tartı girilmedi';
+    if (!$('DashQuickWeightBox').value && wAvg.latest) $('DashQuickWeightBox').value = latestW;
 
     renderFeedbackCards($('DashboardFeedbackPanel'), E.generateCoachFeedback(data, today));
   }
 
-  // ==================== 2. FEEDBACK ====================
+  // ==================== 2. KARNE & BİLİM ====================
+  function buildRecoverySvg(recMap) {
+    const colOf = (grp) => {
+      const m = recMap.find((r) => r.group === grp);
+      if (!m || m.status === 'ready') return '#22C55E';
+      return m.status === 'partial' ? '#F59E0B' : '#F43F5E';
+    };
+    return `
+      <div class="recovery-svg">
+        <svg viewBox="0 0 150 190">
+          <!-- Head & Torso Silhouette -->
+          <circle cx="75" cy="20" r="13" fill="#1E293B" stroke="#334155" stroke-width="1.5" />
+          <!-- Omuz (Sol/Sağ) -->
+          <ellipse cx="44" cy="48" rx="12" ry="9" fill="${colOf('Omuz')}" fill-opacity="0.82" />
+          <ellipse cx="106" cy="48" rx="12" ry="9" fill="${colOf('Omuz')}" fill-opacity="0.82" />
+          <!-- Göğüs -->
+          <rect x="55" y="42" width="40" height="22" rx="6" fill="${colOf('Göğüs')}" fill-opacity="0.85" />
+          <!-- Sırt / Merkez -->
+          <rect x="57" y="67" width="36" height="28" rx="6" fill="${colOf('Sırt')}" fill-opacity="0.82" />
+          <!-- Ön Kol & Arka Kol -->
+          <rect x="33" y="59" width="12" height="32" rx="5" fill="${colOf('Ön Kol')}" fill-opacity="0.85" />
+          <rect x="105" y="59" width="12" height="32" rx="5" fill="${colOf('Arka Kol')}" fill-opacity="0.85" />
+          <text x="39" y="102" fill="#94A3B8" font-size="8" text-anchor="middle">Ön Kol</text>
+          <text x="111" y="102" fill="#94A3B8" font-size="8" text-anchor="middle">Arka</text>
+          <!-- Bacak -->
+          <rect x="54" y="103" width="17" height="62" rx="7" fill="${colOf('Bacak')}" fill-opacity="0.85" />
+          <rect x="79" y="103" width="17" height="62" rx="7" fill="${colOf('Bacak')}" fill-opacity="0.85" />
+          <text x="75" y="182" fill="#94A3B8" font-size="9" text-anchor="middle">Bacak</text>
+        </svg>
+      </div>
+      <div class="recovery-list">
+        ${recMap.map((m) => {
+          const c = m.status === 'ready' ? '#22C55E' : m.status === 'partial' ? '#F59E0B' : '#F43F5E';
+          return `<div class="rec-item"><span>${esc(m.group)}</span><strong style="color:${c};">%${m.pct} (${esc(m.label)})</strong></div>`;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  function buildRadarSvg(radarData) {
+    const cx = 140, cy = 118, maxR = 82;
+    const n = radarData.length;
+    const ptAt = (idx, radius) => {
+      const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / n;
+      return [cx + radius * Math.cos(ang), cy + radius * Math.sin(ang)];
+    };
+
+    const gridPolys = [0.33, 0.66, 1.0].map((frac) => {
+      const pts = radarData.map((_, i) => ptAt(i, maxR * frac).map((v) => v.toFixed(1)).join(',')).join(' ');
+      return `<polygon points="${pts}" fill="none" stroke="#263349" stroke-width="1" />`;
+    }).join('');
+
+    const axes = radarData.map((d, i) => {
+      const [x2, y2] = ptAt(i, maxR);
+      const [lx, ly] = ptAt(i, maxR + 18);
+      return `
+        <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#263349" stroke-width="1" />
+        <text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" fill="#CBD5E1" font-size="10.5" font-weight="bold" text-anchor="middle">${esc(d.label)} (${d.sets})</text>
+      `;
+    }).join('');
+
+    const dataPts = radarData.map((d, i) => ptAt(i, maxR * d.norm).map((v) => v.toFixed(1)).join(',')).join(' ');
+    return `
+      <svg viewBox="0 0 280 240">
+        ${gridPolys}
+        ${axes}
+        <polygon points="${dataPts}" fill="rgba(56, 189, 248, 0.25)" stroke="#38BDF8" stroke-width="2" />
+      </svg>
+    `;
+  }
+
+  function renderExperimentSection(today) {
+    const exps = data.Profile.Experiments || [];
+    const active = exps.find((x) => x.active);
+    const past = exps.filter((x) => !x.active).slice(0, 5);
+
+    if (active) {
+      const evalRes = S.evaluateExperiment(data, active, today);
+      $('NewExperimentForm').classList.add('hidden');
+      $('ActiveExperimentBox').innerHTML = `
+        <div class="fb-card Good" style="margin-top:4px;">
+          <div class="card-head" style="margin-bottom:4px;">
+            <strong class="c-green">🧪 Aktif Deney: ${esc(active.title)}</strong>
+            <span class="small c-blue" style="font-weight:700;">Gün ${evalRes.elapsed} / 7</span>
+          </div>
+          <p class="fb-msg">${esc(evalRes.verdict)}</p>
+          <p class="muted small" style="margin-top:4px;">Başlangıç: ${esc(active.startDate)} • Bitiş: ${esc(evalRes.endIso)}</p>
+          <button id="FinishExperimentBtn" class="btn btn-sec btn-sm" type="button" style="margin-top:8px;">✅ Deneyi Tamamla &amp; Kaydet</button>
+        </div>
+      `;
+      $('FinishExperimentBtn').addEventListener('click', () => {
+        active.active = false;
+        active.verdict = evalRes.verdict;
+        active.endDate = today;
+        saveAndRefresh('Deney tamamlandı ve geçmişe kaydedildi!');
+      });
+    } else {
+      $('NewExperimentForm').classList.remove('hidden');
+      $('ActiveExperimentBox').innerHTML = '';
+    }
+
+    $('PastExperimentsList').innerHTML = past.length === 0
+      ? ''
+      : past.map((p) => `
+        <div class="row-card">
+          <div class="row-card-main">
+            <div class="row-card-title">🧪 ${esc(p.title)}</div>
+            <div class="row-card-sub">${esc(p.startDate)} → ${esc(p.endDate || '')}</div>
+            <div class="row-card-macros">${esc(p.verdict || '')}</div>
+          </div>
+        </div>
+      `).join('');
+  }
+
   function refreshFeedback() {
     const today = E.toIsoDate(new Date());
     const stats7 = E.getRecent7DayNutritionStats(data, today);
     const weekGym = E.getWeeklyWorkoutCount(data, today);
     const weekOff = E.getWeeklyRestDayCount(data, today);
 
+    // Sub 1: Bilim & Durum
     $('FbAvgCalVal').textContent = `${stats7.avgCal} kcal`;
     $('FbLoggedDaysSub').textContent = `${stats7.loggedDays} gün kayıtlı`;
     $('FbAvgProtVal').textContent = `${stats7.avgProt} g`;
     $('FbWeekGymVal').textContent = `${weekGym} gün`;
     $('FbWeekOffSub').textContent = `${weekOff} OFF günü`;
 
+    const pres = S.getMusclePreservationIndex(data, today);
+    const presBorder = pres.severity === 'Good' ? '#22C55E' : pres.severity === 'Warning' ? '#F59E0B' : '#38BDF8';
+    $('FbPreservationCard').style.borderColor = presBorder;
+    $('FbPreservationCard').innerHTML = `
+      <div class="card-head" style="margin-bottom:4px;">
+        <h2>🛡️ Kas Koruma İndeksi</h2>
+        <span class="small" style="color:${presBorder}; font-weight:700;">${esc(pres.badge)}</span>
+      </div>
+      <div class="row-card-title">${esc(pres.title)}</div>
+      <p class="muted small" style="margin-top:4px;">${esc(pres.message)}</p>
+    `;
+
+    const deload = S.getDeloadStatus(data, today);
+    $('FbDeloadCard').style.borderColor = deload.needed ? '#F59E0B' : '#263349';
+    $('FbDeloadCard').innerHTML = `
+      <h2>${esc(deload.title)}</h2>
+      <p class="muted small" style="margin-top:4px;">${esc(deload.message)}</p>
+    `;
+
+    const tdee = S.getRealTdeeAndEta(data, today);
+    $('FbTdeeCard').innerHTML = `
+      <h2>🧮 Gerçek Metabolizma &amp; Varış Tahmini</h2>
+      <p class="muted small" style="margin-top:5px;">${esc(tdee.etaText)}</p>
+    `;
+
+    $('FbDetectiveText').textContent = S.getRootCauseDetective(data, today) || 'Antrenman ve yemek girdikçe performans kök sebep analizi burada çıkacak.';
     renderFeedbackCards($('FbDetailedInsightsPanel'), E.generateCoachFeedback(data, today));
+
+    // Sub 2: Kas & Güç
+    const recMap = S.getMuscleRecoveryMap(data, today);
+    $('FbRecoveryMapWrap').innerHTML = buildRecoverySvg(recMap);
+    $('FbRadarWrap').innerHTML = buildRadarSvg(S.getMuscleRadarData(data, today));
+
+    const weakLinks = S.getWeakLinkAnalysis(data);
+    $('FbWeakLinksPanel').innerHTML = weakLinks.map((wl) => `
+      <div class="fb-card ${esc(wl.severity)}">
+        <div class="fb-title">${esc(wl.title)}</div>
+        <div class="fb-msg">${esc(wl.msg)}</div>
+      </div>
+    `).join('');
+
+    const jv = S.getEffectiveVsJunkVolume(data, today);
+    $('FbJunkVolBox').innerHTML = `
+      <p class="muted small">Son 7 gün: <strong class="c-green">${jv.effectiveSets} etkili set</strong> • ${jv.warmupSets} ısınma (W)${jv.junkSets > 0 ? ` • <span class="c-amber">${jv.junkSets} aşırı hacim seti</span>` : ''}</p>
+      ${jv.perSessionWarnings.map((w) => `<div class="cue-line warn">${esc(w)}</div>`).join('')}
+    `;
 
     const volumes = E.getWeeklyMuscleVolumes(data, today);
     $('FbMuscleVolumePanel').innerHTML = volumes.map((mv) => {
@@ -291,6 +548,28 @@
           </div>
         </div>
       `).join('');
+
+    // Sub 3: Kart & Deney
+    const ath = S.getWeeklyAthleteCardData(data, today);
+    $('AthCardDates').textContent = `${ath.startIso} → ${ath.endIso}`;
+    $('FbAthleteCardBody').innerHTML = `
+      <div class="kpi-grid-2" style="margin-top:8px; margin-bottom:4px;">
+        <div class="macro-tile"><div class="macro-lbl">ANTRENMAN</div><div class="macro-val c-green">${ath.workoutCount} gün</div><div class="macro-unit">${ath.totalSets} çalışma seti</div></div>
+        <div class="macro-tile"><div class="macro-lbl">TOPLAM TONAJ</div><div class="macro-val c-blue">${ath.totalTonnage} kg</div><div class="macro-unit">≈ ${ath.cars} otomobil</div></div>
+        <div class="macro-tile"><div class="macro-lbl">ORT. BESLENME</div><div class="macro-val c-amber">${ath.avgCal}</div><div class="macro-unit">${ath.avgProt}g protein / gün</div></div>
+        <div class="macro-tile"><div class="macro-lbl">EN GÜÇLÜ</div><div class="macro-val" style="font-size:13.5px; padding-top:4px;">${esc(ath.topMove)}</div><div class="macro-unit">${ath.offCount} OFF günü</div></div>
+      </div>
+    `;
+
+    const tm = S.getMonthlyTimeMachineData(data, today);
+    $('FbTimeMachineBody').innerHTML = `
+      <p class="muted small" style="margin-top:4px;">Son 30 günde <strong>${tm.workoutCount} antrenman</strong>, toplam <strong>${tm.totalTonnage} kg</strong> hacim${tm.weightDelta !== null ? `, kilo değişimi <strong>${tm.weightDelta >= 0 ? '+' : ''}${tm.weightDelta} kg</strong>` : ''}.</p>
+      ${tm.topGains.length > 0
+        ? `<div class="cards-stack" style="margin-top:8px;">${tm.topGains.map((g) => `<div class="row-card"><span class="row-card-title">${esc(g.name)}</span><strong class="c-green">+${g.diff} kg (${g.first}→${g.last})</strong></div>`).join('')}</div>`
+        : '<p class="muted small" style="margin-top:6px;">30 gün içinde ağırlık artışların burada öne çıkacak.</p>'}
+    `;
+
+    renderExperimentSection(today);
   }
 
   // ==================== 3. NUTRITION ====================
@@ -304,15 +583,15 @@
     $('ExtraTabManualBtn').classList.toggle('active', mode === 'Manual');
   }
 
-  function renderQuickRoutineButtons() {
-    const panel = $('QuickRoutineButtonsPanel');
+  function renderRoutineButtonsInto(panelEl) {
+    if (!panelEl) return;
     if (data.RoutineMeals.length === 0) {
-      panel.innerHTML = '<p class="muted small">Henüz rutin öğün yok. Sağ üstteki Düzenle tuşuyla ekleyebilirsin.</p>';
+      panelEl.innerHTML = '<p class="muted small">Henüz rutin öğün yok. Düzenle tuşuyla ekleyebilirsin.</p>';
       return;
     }
 
     const dayMeals = data.Meals.filter((m) => m.Date === nutritionDate);
-    panel.innerHTML = '';
+    panelEl.innerHTML = '';
 
     for (const rm of data.RoutineMeals) {
       const lower = (rm.Name || '').toLocaleLowerCase('tr-TR');
@@ -353,8 +632,13 @@
         });
         saveAndRefresh(`✅ ${rm.Name} (${rm.Calories} kcal, ${rm.ProteinG}g P) eklendi!`);
       });
-      panel.appendChild(btn);
+      panelEl.appendChild(btn);
     }
+  }
+
+  function renderQuickRoutineButtons() {
+    renderRoutineButtonsInto($('QuickRoutineButtonsPanel'));
+    renderRoutineButtonsInto($('QuickDrawerRoutines'));
 
     $('RoutineSetupList').innerHTML = data.RoutineMeals.map((rm) => `
       <div class="row-card">
@@ -526,6 +810,23 @@
     renderMacroHero('NutMacroHero', sum);
     $('NutWaterVal').textContent = `${sum.waterMl} ml`;
 
+    // #20 Esnek Haftalık Kalori Şeridi
+    const wk = S.getWeeklyCalorieBudget(data, nutritionDate);
+    $('NutWeeklySummaryText').textContent = wk.logged > 0
+      ? `Haftalık Toplam: ${wk.totalCal} kcal • Ort: ${wk.avgLogged} kcal/gün`
+      : 'Bu hafta henüz kayıt yok';
+    $('NutWeeklyStrip').innerHTML = wk.days.map((d) => {
+      const h = d.calories > 0 ? Math.max(4, Math.round((d.calories / wk.maxDay) * 24)) : 2;
+      const col = d.calories > 0 ? '#22C55E' : '#334155';
+      return `
+        <div class="wc-day${d.isToday ? ' today' : ''}">
+          <span class="wc-name">${d.name}</span>
+          <div class="wc-bar-box"><div class="wc-bar" style="height:${h}px; background:${col};"></div></div>
+          <span class="wc-val">${d.calories > 0 ? d.calories : '—'}</span>
+        </div>
+      `;
+    }).join('');
+
     $('RoutineSetupPanel').classList.toggle('hidden', !routineEditorOpen);
     renderQuickRoutineButtons();
     updatePresetPreview();
@@ -564,7 +865,7 @@
     saveAndRefresh(`Su güncellendi: ${log.AmountMl} ml`);
   }
 
-  // ==================== 4. WORKOUT (SET-BY-SET) ====================
+  // ==================== 4. WORKOUT (LIVE + GHOST + SET-BY-SET + EFFORT + STEPPERS) ====================
   function getOrCreateWorkoutSession(iso, defaultTitle) {
     let s = data.Workouts.find((w) => w.Date === iso);
     if (!s) {
@@ -623,11 +924,28 @@
   }
 
   function updateWorkoutHeaderLive(session) {
-    if (!session) return;
-    $('WorkoutSummaryText').textContent = `Toplam: ${E.calcSessionSets(session)} set • ${E.calcSessionVolume(session)} kg hacim`;
+    if (!session) {
+      $('GhostBattleBar').classList.add('hidden');
+      return;
+    }
+    $('WorkoutSummaryText').textContent = `Toplam: ${E.calcSessionSets(session)} çalışma seti • ${E.calcSessionVolume(session)} kg hacim`;
     const pushSets = (session.Exercises || []).filter((e) => ['Göğüs', 'Omuz', 'Arka Kol'].includes(e.MuscleGroup)).reduce((s, e) => s + E.getExerciseSetCount(e), 0);
     const pullSets = (session.Exercises || []).filter((e) => ['Sırt', 'Ön Kol'].includes(e.MuscleGroup)).reduce((s, e) => s + E.getExerciseSetCount(e), 0);
     $('WorkoutLiveFeedbackText').textContent = `Seans Özeti: ${pushSets} set İtiş • ${pullSets} set Çekiş • Toplam Hacim ${E.calcSessionVolume(session)} kg`;
+
+    // #26 Gölge Rakip Düellosu
+    const ghost = S.getGhostSessionComparison(data, session);
+    if (ghost) {
+      $('GhostBattleBar').classList.remove('hidden');
+      $('GhostBattleFill').style.width = `${Math.min(100, ghost.pct)}%`;
+      $('GhostBattleFill').style.background = ghost.beaten ? '#22C55E' : '#38BDF8';
+      $('GhostBattleBadge').textContent = `%${ghost.pct}`;
+      $('GhostBattleText').textContent = ghost.beaten
+        ? `⚡ Önceki (${ghost.prevDate}: ${ghost.prevVol} kg) hacmini +${ghost.delta} kg geçtin!`
+        : `Önceki (${ghost.prevDate}): ${ghost.prevVol} kg • Bugün: ${ghost.curVol} kg`;
+    } else {
+      $('GhostBattleBar').classList.add('hidden');
+    }
   }
 
   function refreshWorkout() {
@@ -654,36 +972,79 @@
       if ((session.Exercises || []).length === 0) {
         exList.innerHTML = '<p class="muted small">Yukarıdan tek tıkla İtiş / Çekiş / Üst Vücut veya ekstra hareket ekle.</p>';
       } else {
+        const typeOrder = ['N', 'W', 'D', 'F'];
+        const typeLabels = { N: 'Set', W: 'W', D: 'D', F: 'F' };
+
         exList.innerHTML = session.Exercises.map((ex) => {
           const sets = E.ensureSetEntries(ex);
-          const rowsHtml = sets.map((s, sIdx) => `
-            <div class="set-row" data-set-idx="${sIdx}">
-              <span class="set-num">Set ${sIdx + 1}</span>
-              <div class="set-inp-wrap">
-                <input type="number" step="0.5" inputmode="decimal" data-set-field="weightKg" value="${E.round1(s.weightKg)}" />
-                <span class="set-unit">kg</span>
+          const { lastLog, lastDate } = E.getLastExercisePerformance(data, ex.ExerciseName);
+          const prevMatches = (data.Workouts || [])
+            .filter((w) => !w.IsRestDay && w.Date < workoutDate)
+            .sort((a, b) => b.Date.localeCompare(a.Date))
+            .flatMap((w) => (w.Exercises || []).filter((e) => (e.ExerciseName || '').toLowerCase() === ex.ExerciseName.toLowerCase()).map((e) => ({ date: w.Date, log: e })));
+          const prevRef = prevMatches.length > 0 ? prevMatches[0] : (lastDate && lastDate < workoutDate ? { date: lastDate, log: lastLog } : null);
+          const lastText = prevRef ? `👀 Önceki (${prevRef.date.slice(5)}): ${E.formatExerciseSetsSummary(prevRef.log)}` : 'İlk kez kaydediliyor';
+          const smartRest = S.getSmartRestSeconds(ex.ExerciseName, ex.MuscleGroup);
+
+          const rowsHtml = sets.map((s, sIdx) => {
+            const tp = s.type || 'N';
+            const badgeTxt = tp === 'N' ? `${sIdx + 1}` : typeLabels[tp];
+            return `
+              <div class="set-card-row" data-set-idx="${sIdx}">
+                <div class="set-top-grid">
+                  <button class="set-type-btn type-${esc(tp)}" data-cycle-type="${sIdx}" type="button" title="Set Tipi (Normal / Isınma W / Drop D / Tükeniş F)">${esc(badgeTxt)}</button>
+                  <div class="stepper-box">
+                    <button class="stepper-btn" data-set-delta="-2.5" type="button">-2.5</button>
+                    <div class="stepper-val">
+                      <input type="number" step="0.5" inputmode="decimal" data-set-field="weightKg" value="${E.round1(s.weightKg)}" />
+                      <span class="stepper-unit">kg</span>
+                    </div>
+                    <button class="stepper-btn" data-set-delta="2.5" type="button">+2.5</button>
+                  </div>
+                  <div class="stepper-box">
+                    <button class="stepper-btn" data-rep-delta="-1" type="button">-1</button>
+                    <div class="stepper-val">
+                      <input type="number" inputmode="numeric" data-set-field="reps" value="${s.reps}" />
+                      <span class="stepper-unit">tek</span>
+                    </div>
+                    <button class="stepper-btn" data-rep-delta="1" type="button">+1</button>
+                  </div>
+                  <button class="btn btn-danger btn-xs" data-set-del="${sIdx}" type="button" style="padding:0; min-height:36px;">✕</button>
+                </div>
               </div>
-              <span class="set-x">×</span>
-              <div class="set-inp-wrap">
-                <input type="number" inputmode="numeric" data-set-field="reps" value="${s.reps}" />
-                <span class="set-unit">tek</span>
-              </div>
-              <button class="btn btn-sec btn-xs" data-set-delta="-2.5" type="button">-2.5</button>
-              <button class="btn btn-sec btn-xs" data-set-delta="2.5" type="button">+2.5</button>
-              <button class="btn btn-danger btn-xs" data-set-del="${sIdx}" type="button">✕</button>
-            </div>
-          `).join('');
+            `;
+          }).join('');
+
+          const feel = ex.EffortFeel || '';
+          const dropCue = S.getExerciseRepDropOff(ex);
+          const dpCue = S.getDoubleProgressionCue(ex);
+          let cueHtml = '';
+          if (dpCue) {
+            cueHtml += `<div class="cue-line good">${esc(dpCue.text)} <button class="btn btn-pri btn-xs" data-apply-dp="${esc(ex.Id)}" type="button" style="margin-left:6px; min-height:24px;">+${dpCue.nextWeight}kg Uygula</button></div>`;
+          } else if (dropCue) {
+            cueHtml += `<div class="cue-line ${dropCue.severity}">${esc(dropCue.text)}</div>`;
+          }
 
           return `
             <div class="ex-card" data-ex-id="${esc(ex.Id)}">
               <div class="card-head" style="margin-bottom:4px;">
-                <div>
+                <div style="flex:1; min-width:0;">
                   <div class="row-card-title">${esc(ex.ExerciseName)} <span class="muted small">[${esc(ex.MuscleGroup)}]</span></div>
-                  <div class="row-card-sub ex-meta-line">${sets.length} set • Max ${E.getExerciseMaxWeight(ex)} kg • Hacim: ${E.calcExerciseVolume(ex)} kg</div>
+                  <div class="last-perf-line">${esc(lastText)}</div>
+                  <div class="row-card-sub ex-meta-line">${E.getExerciseSetCount(ex)} çalışma seti • Max ${E.getExerciseMaxWeight(ex)} kg • Hacim: ${E.calcExerciseVolume(ex)} kg</div>
                 </div>
-                <button class="btn btn-danger btn-xs" data-del-ex="${esc(ex.Id)}" type="button">Sil</button>
+                <div class="btn-row">
+                  <button class="btn btn-sec btn-xs" data-start-rest="${smartRest}" type="button">⏱️ ${smartRest}s</button>
+                  <button class="btn btn-danger btn-xs" data-del-ex="${esc(ex.Id)}" type="button">Sil</button>
+                </div>
               </div>
               <div class="sets-list">${rowsHtml}</div>
+              <div class="effort-row">
+                <button class="effort-btn${feel === 'easy' ? ' active-easy' : ''}" data-feel="easy" type="button">😌 Rahat</button>
+                <button class="effort-btn${feel === 'hard' ? ' active-hard' : ''}" data-feel="hard" type="button">😤 Zor</button>
+                <button class="effort-btn${feel === 'failure' ? ' active-failure' : ''}" data-feel="failure" type="button">🔥 Tükendim</button>
+              </div>
+              ${cueHtml}
               <button class="btn btn-sec btn-sm btn-full" data-add-set="${esc(ex.Id)}" type="button" style="margin-top:8px;">+ Set Ekle</button>
             </div>
           `;
@@ -696,10 +1057,30 @@
           const sets = E.ensureSetEntries(exObj);
           const metaEl = card.querySelector('.ex-meta-line');
 
-          card.querySelectorAll('.set-row').forEach((row) => {
+          const restBtn = card.querySelector('[data-start-rest]');
+          if (restBtn) {
+            restBtn.addEventListener('click', () => {
+              const sec = parseInt(restBtn.dataset.startRest, 10) || 90;
+              const nextInfo = sets.length > 0 ? `Hedefin: ${sets[0].weightKg} kg × ${sets[0].reps} tekrar` : '';
+              startRestTimer(sec, exObj.ExerciseName, nextInfo);
+            });
+          }
+
+          card.querySelectorAll('.set-card-row').forEach((row) => {
             const sIdx = parseInt(row.dataset.setIdx, 10);
             const setItem = sets[sIdx];
             if (!setItem) return;
+
+            const typeBtn = row.querySelector('[data-cycle-type]');
+            if (typeBtn) {
+              typeBtn.addEventListener('click', () => {
+                const curIdx = typeOrder.indexOf(setItem.type || 'N');
+                setItem.type = typeOrder[(curIdx + 1) % typeOrder.length];
+                const names = { N: 'Normal Set', W: 'Isınma (W)', D: 'Drop Set (D)', F: 'Tükendim (F)' };
+                E.syncExerciseFromSets(exObj);
+                saveAndRefresh(`Set ${sIdx + 1}: ${names[setItem.type]}`);
+              });
+            }
 
             row.querySelectorAll('input[data-set-field]').forEach((inp) => {
               inp.addEventListener('change', () => {
@@ -710,7 +1091,7 @@
                 }
                 E.syncExerciseFromSets(exObj);
                 saveData(data);
-                if (metaEl) metaEl.textContent = `${sets.length} set • Max ${E.getExerciseMaxWeight(exObj)} kg • Hacim: ${E.calcExerciseVolume(exObj)} kg`;
+                if (metaEl) metaEl.textContent = `${E.getExerciseSetCount(exObj)} çalışma seti • Max ${E.getExerciseMaxWeight(exObj)} kg • Hacim: ${E.calcExerciseVolume(exObj)} kg`;
                 updateWorkoutHeaderLive(session);
                 refreshDashboard();
                 refreshFeedback();
@@ -723,6 +1104,15 @@
                 setItem.weightKg = Math.max(0, E.round1((Number(setItem.weightKg) || 0) + delta));
                 E.syncExerciseFromSets(exObj);
                 saveAndRefresh(`${exObj.ExerciseName} Set ${sIdx + 1}: ${setItem.weightKg} kg`);
+              });
+            });
+
+            row.querySelectorAll('[data-rep-delta]').forEach((btn) => {
+              btn.addEventListener('click', () => {
+                const delta = parseInt(btn.dataset.repDelta, 10);
+                setItem.reps = Math.max(1, (Number(setItem.reps) || 1) + delta);
+                E.syncExerciseFromSets(exObj);
+                saveAndRefresh(`${exObj.ExerciseName} Set ${sIdx + 1}: ${setItem.reps} tekrar`);
               });
             });
 
@@ -741,11 +1131,35 @@
             }
           });
 
+          card.querySelectorAll('[data-feel]').forEach((fBtn) => {
+            fBtn.addEventListener('click', () => {
+              exObj.EffortFeel = exObj.EffortFeel === fBtn.dataset.feel ? '' : fBtn.dataset.feel;
+              saveAndRefresh();
+            });
+          });
+
+          const dpBtn = card.querySelector('[data-apply-dp]');
+          if (dpBtn) {
+            dpBtn.addEventListener('click', () => {
+              const nextW = parseFloat(dpBtn.dataset.applyDp ? S.getDoubleProgressionCue(exObj)?.nextWeight : 0);
+              if (nextW > 0) {
+                for (const st of sets) {
+                  if ((st.type || 'N') !== 'W') {
+                    st.weightKg = nextW;
+                    st.reps = 8;
+                  }
+                }
+                E.syncExerciseFromSets(exObj);
+                saveAndRefresh(`🎯 ${exObj.ExerciseName}: ${nextW} kg × 8 tekrara geçirildi!`);
+              }
+            });
+          }
+
           const addSetBtn = card.querySelector('[data-add-set]');
           if (addSetBtn) {
             addSetBtn.addEventListener('click', () => {
-              const lastSet = sets[sets.length - 1] || { weightKg: 0, reps: 10 };
-              sets.push({ weightKg: E.round1(lastSet.weightKg), reps: Math.max(1, Number(lastSet.reps) || 10) });
+              const lastSet = sets[sets.length - 1] || { weightKg: 0, reps: 10, type: 'N' };
+              sets.push({ weightKg: E.round1(lastSet.weightKg), reps: Math.max(1, Number(lastSet.reps) || 10), type: lastSet.type === 'W' ? 'N' : (lastSet.type || 'N') });
               E.syncExerciseFromSets(exObj);
               saveAndRefresh(`${exObj.ExerciseName} • Set ${sets.length} eklendi.`);
             });
@@ -768,6 +1182,7 @@
       $('WorkoutSummaryText').textContent = 'Toplam: 0 set • 0 kg hacim';
       $('WorkoutExercisesList').innerHTML = '<p class="muted small">Bu gün için henüz kayıt yok. Yukarıdaki İtiş / Çekiş / Üst Vücut veya OFF butonlarından birine bas.</p>';
       $('WorkoutLiveFeedbackText').textContent = '';
+      $('GhostBattleBar').classList.add('hidden');
     }
     updateExerciseHint();
   }
@@ -786,7 +1201,7 @@
     }
   }
 
-  // ==================== 5. CALENDAR & ANALYTICS ====================
+  // ==================== 5. CALENDAR, VAULT & BUDGET ====================
   function buildSvgLineChart(points, colorHex, emptyMsg) {
     if (!points || points.length === 0) {
       return `<div style="height:170px;display:flex;align-items:center;justify-content:center;color:#94A3B8;font-size:12.5px;">${esc(emptyMsg)}</div>`;
@@ -879,6 +1294,99 @@
     $('CalDetailBodyText').textContent = detailLines.join('\n');
   }
 
+  async function loadAndRenderVault() {
+    cachedVaultPhotos = await V.getAllPhotos();
+    const today = E.toIsoDate(new Date());
+    if (!$('VaultPhotoDate').value) $('VaultPhotoDate').value = today;
+    if (!$('VaultPhotoWeight').value) $('VaultPhotoWeight').value = data.Profile.CurrentWeightKg;
+
+    const gallery = $('VaultGalleryList');
+    if (cachedVaultPhotos.length === 0) {
+      gallery.innerHTML = '<p class="muted small" style="grid-column:1/-1;">Henüz form fotoğrafı eklemedin. Haftada 1 kez eklediğinde burada karşılaştırma slider\'ı açılır.</p>';
+      $('VaultCompareCard').classList.add('hidden');
+      return;
+    }
+
+    gallery.innerHTML = cachedVaultPhotos.map((ph) => `
+      <div class="vault-thumb">
+        <img src="${ph.dataUrl}" alt="${esc(ph.date)}" />
+        <div class="vault-thumb-body">
+          <div class="row-card-title">${esc(ph.date)} • ${ph.weightKg} kg</div>
+          <div class="row-card-sub">${esc(ph.note || '')}</div>
+          <button class="btn btn-danger btn-xs btn-full" data-del-photo="${esc(ph.id)}" type="button" style="margin-top:6px;">Sil</button>
+        </div>
+      </div>
+    `).join('');
+
+    gallery.querySelectorAll('[data-del-photo]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        await V.deletePhoto(b.dataset.delPhoto);
+        showToast('Fotoğraf silindi.');
+        loadAndRenderVault();
+      });
+    });
+
+    if (cachedVaultPhotos.length >= 2) {
+      $('VaultCompareCard').classList.remove('hidden');
+      const opts = cachedVaultPhotos.map((ph, idx) => `<option value="${idx}">${esc(ph.date)} (${ph.weightKg} kg)</option>`).join('');
+      $('VaultBeforeSelect').innerHTML = opts;
+      $('VaultAfterSelect').innerHTML = opts;
+      $('VaultBeforeSelect').selectedIndex = cachedVaultPhotos.length - 1;
+      $('VaultAfterSelect').selectedIndex = 0;
+      updateVaultCompareImages();
+    } else {
+      $('VaultCompareCard').classList.add('hidden');
+    }
+  }
+
+  function updateVaultCompareImages() {
+    const bIdx = parseInt($('VaultBeforeSelect').value, 10);
+    const aIdx = parseInt($('VaultAfterSelect').value, 10);
+    const bPh = cachedVaultPhotos[bIdx];
+    const aPh = cachedVaultPhotos[aIdx];
+    if (!bPh || !aPh) return;
+    $('VaultBeforeImg').src = bPh.dataUrl;
+    $('VaultAfterImg').src = aPh.dataUrl;
+    $('VaultCompareLabels').textContent = `${bPh.date} (${bPh.weightKg}kg) ↔ ${aPh.date} (${aPh.weightKg}kg)`;
+  }
+
+  function refreshBudgetTab(todayIso) {
+    const gvo = S.getGymVsOffNutrition(data, todayIso);
+    $('GymVsOffPanel').innerHTML = `
+      <div class="card kpi-card" style="border-color:#22C55E;">
+        <div class="kpi-lbl">🏋️ SPOR GÜNLERİ ORT. (${gvo.gym.days}g)</div>
+        <div class="kpi-val c-green">${gvo.gym.cal} kcal</div>
+        <div class="kpi-sub">P:${gvo.gym.prot}g • K:${gvo.gym.carb}g • Y:${gvo.gym.fat}g</div>
+      </div>
+      <div class="card kpi-card" style="border-color:#F59E0B;">
+        <div class="kpi-lbl">☕ OFF GÜNLERİ ORT. (${gvo.off.days}g)</div>
+        <div class="kpi-val c-amber">${gvo.off.cal} kcal</div>
+        <div class="kpi-sub">P:${gvo.off.prot}g • K:${gvo.off.carb}g • Y:${gvo.off.fat}g</div>
+      </div>
+    `;
+
+    const budget = S.getProteinBudgetAnalysis(data, todayIso);
+    $('BudgetSummaryText').textContent = `Son 7 Gün Tahmini: ~${budget.weekEstimatedTl} TL • Aylık Tahmini: ~${budget.monthEstimatedTl} TL`;
+    $('ProteinCostRankingPanel').innerHTML = budget.ranking.map((r, i) => `
+      <div class="row-card">
+        <div class="row-card-main">
+          <div class="row-card-title">#${i + 1} ${esc(r.label)}</div>
+          <div class="row-card-sub">${esc(r.unitLabel)} • Birim Fiyat: ${r.priceTl} TL</div>
+        </div>
+        <strong class="c-green">${r.tlPer100gProtein} TL / 100g P</strong>
+      </div>
+    `).join('');
+
+    $('PriceEditorPanel').classList.toggle('hidden', !priceEditorOpen);
+    const prices = S.getFoodPricesList(data);
+    $('PriceEditorFields').innerHTML = prices.map((pr) => `
+      <div class="form-grid-2" style="align-items:center;">
+        <span class="small">${esc(pr.label)}</span>
+        <input type="number" inputmode="decimal" data-price-key="${esc(pr.key)}" value="${pr.priceTl}" />
+      </div>
+    `).join('');
+  }
+
   function refreshAnalytics() {
     renderCalendar();
 
@@ -911,6 +1419,8 @@
 
     const wPts = [...data.WeightHistory].sort((a, b) => a.Date.localeCompare(b.Date)).map((w) => ({ label: w.Date.slice(5), y: w.WeightKg }));
     $('WeightChartWrap').innerHTML = buildSvgLineChart(wPts, '#F59E0B', 'Kilo ölçümü girdikçe grafik oluşur.');
+    const wAvg = S.get7DayMovingAverageWeight(data, todayIso);
+    $('AnalyticsAvgWeightBadge').textContent = wAvg.currentAvg !== null ? `7g Ort: ${wAvg.currentAvg} kg` : '';
 
     const prs = E.getPersonalRecords(data);
     $('PrListPanel').innerHTML = prs.length === 0
@@ -923,10 +1433,14 @@
           </div>
         </div>
       `).join('');
+
+    refreshBudgetTab(todayIso);
+    if (activeAnSub === 'vault') loadAndRenderVault();
   }
 
-  // ==================== 6. PROFILE & WEIGHT ====================
+  // ==================== 6. PROFILE, PAUSE MODE & WEIGHT ====================
   function refreshProfile() {
+    const today = E.toIsoDate(new Date());
     const p = data.Profile;
     $('ProfNameBox').value = p.Name;
     $('ProfHeightBox').value = p.HeightCm;
@@ -942,21 +1456,22 @@
     $('ProfCarbBox').value = p.DailyCarbGoal;
     $('ProfFatBox').value = p.DailyFatGoal;
 
+    $('PauseModeButtons').querySelectorAll('.pause-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.pause === (p.PauseMode || 'none'));
+    });
+
     $('GoalsStatusText').textContent = p.GoalsEnabled
       ? `Aktif: ${p.DailyCalorieGoal} kcal • ${p.DailyProteinGoal}g Protein`
       : 'Şu an kapalı (sadece kayıt & gözlem modu)';
     $('GoalsPanel').classList.toggle('hidden', !goalsPanelOpen);
     $('ReportPreviewWrap').classList.toggle('hidden', !reportPreviewOpen);
 
-    const ordered = [...data.WeightHistory].sort((a, b) => a.Date.localeCompare(b.Date));
-    if (ordered.length >= 2) {
-      const diff = E.round1(ordered[ordered.length - 1].WeightKg - ordered[0].WeightKg);
-      $('WeightTrendSummaryText').textContent = `${ordered[0].WeightKg} → ${ordered[ordered.length - 1].WeightKg} kg (${diff >= 0 ? '+' : ''}${diff} kg)`;
-    } else if (ordered.length === 1) {
-      $('WeightTrendSummaryText').textContent = `Güncel: ${ordered[0].WeightKg} kg`;
-    } else {
-      $('WeightTrendSummaryText').textContent = 'Henüz ölçüm yok';
-    }
+    const wAvg = S.get7DayMovingAverageWeight(data, today);
+    const tdee = S.getRealTdeeAndEta(data, today);
+    $('WeightTrendSummaryText').textContent = wAvg.currentAvg !== null
+      ? `7g Ort: ${wAvg.currentAvg} kg${wAvg.weeklyDelta !== null ? ` (${wAvg.weeklyDelta >= 0 ? '+' : ''}${wAvg.weeklyDelta} kg/hf)` : ''}`
+      : 'Henüz ölçüm yok';
+    $('ProfTdeeMiniText').textContent = tdee.etaText;
 
     $('WeightHistoryList').innerHTML = [...data.WeightHistory].sort((a, b) => b.Date.localeCompare(a.Date)).map((w) => `
       <div class="row-card">
@@ -995,6 +1510,7 @@
     data.Profile.CurrentWeightKg = kg;
     $('DashQuickWeightBox').value = kg;
     $('WorkoutQuickWeightBox').value = kg;
+    $('QuickDrawerWeightBox').value = kg;
     saveAndRefresh(`⚖️ ${kg} kg kaydedildi!`);
   }
 
@@ -1009,40 +1525,99 @@
 
   // ==================== EVENT WIRING ====================
   function bindEvents() {
-    document.querySelectorAll('.nav-btn').forEach((b) => {
-      b.addEventListener('click', () => switchTab(b.dataset.tab));
-    });
-    document.querySelectorAll('[data-goto]').forEach((b) => {
-      b.addEventListener('click', () => switchTab(b.dataset.goto));
-    });
+    document.querySelectorAll('.nav-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    document.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.goto)));
+    document.querySelectorAll('[data-fb-sub]').forEach((b) => b.addEventListener('click', () => switchFbSub(b.dataset.fbSub)));
+    document.querySelectorAll('[data-an-sub]').forEach((b) => b.addEventListener('click', () => switchAnSub(b.dataset.anSub)));
 
-    const copyReport = async () => {
-      const md = E.exportCoachReport(data);
-      $('ReportPreviewBox').value = md;
+    const copyText = async (txt, msg) => {
       try {
-        await navigator.clipboard.writeText(md);
-        showToast('📋 Rapor kopyalandı! Antigravity\'ye yapıştırabilirsin.');
+        await navigator.clipboard.writeText(txt);
+        showToast(msg);
       } catch {
         reportPreviewOpen = true;
         refreshProfile();
-        showToast('Rapor aşağıda açıldı, kopyalayabilirsin.');
+        showToast('Metin Profil > Raporu Gör alanında açıldı.');
       }
     };
-    $('TopCopyReportBtn').addEventListener('click', copyReport);
-    $('FbCopyReportBtn').addEventListener('click', copyReport);
-    $('ProfCopyReportBtn').addEventListener('click', copyReport);
+    const copyFullReport = () => {
+      const md = E.exportCoachReport(data);
+      $('ReportPreviewBox').value = md;
+      copyText(md, '📋 Antigravity raporu kopyalandı!');
+    };
+    $('TopCopyReportBtn').addEventListener('click', copyFullReport);
+    $('FbCopyReportBtn').addEventListener('click', copyFullReport);
+    $('ProfCopyReportBtn').addEventListener('click', copyFullReport);
+
+    $('CopyAthleteCardBtn').addEventListener('click', () => {
+      const ath = S.getWeeklyAthleteCardData(data, E.toIsoDate(new Date()));
+      const txt = `🃏 GymTakip Haftalık Kartım (${ath.startIso} → ${ath.endIso})\n🏋️ ${ath.workoutCount} Antrenman (${ath.totalSets} set) • ${ath.offCount} OFF\n🔥 Toplam Tonaj: ${ath.totalTonnage} kg (≈ ${ath.cars} otomobil)\n🥗 Ort: ${ath.avgCal} kcal • ${ath.avgProt}g Protein\n🏆 En Güçlü: ${ath.topMove}`;
+      copyText(txt, '🃏 Haftalık Sporcu Kartı kopyalandı!');
+    });
+
+    $('CopyMonthlyReportBtn').addEventListener('click', () => {
+      const md = E.exportCoachReport(data, 30);
+      copyText(md, '🎬 30 Günlük Zaman Makinesi raporu kopyalandı!');
+    });
+
+    // Quick Fab & Drawer (#45)
+    $('QuickFabBtn').addEventListener('click', () => $('QuickDrawerBackdrop').classList.remove('hidden'));
+    $('CloseQuickDrawerBtn').addEventListener('click', () => $('QuickDrawerBackdrop').classList.add('hidden'));
+    $('QuickDrawerBackdrop').addEventListener('click', (e) => {
+      if (e.target === $('QuickDrawerBackdrop')) $('QuickDrawerBackdrop').classList.add('hidden');
+    });
+    document.querySelectorAll('.qd-water').forEach((b) => {
+      b.addEventListener('click', () => adjustWater(E.toIsoDate(new Date()), parseInt(b.dataset.ml, 10)));
+    });
+    document.querySelectorAll('.qd-rest').forEach((b) => {
+      b.addEventListener('click', () => {
+        $('QuickDrawerBackdrop').classList.add('hidden');
+        startRestTimer(parseInt(b.dataset.sec, 10), 'Hızlı Dinlenme', '');
+      });
+    });
+    $('QuickDrawerWeightSaveBtn').addEventListener('click', () => {
+      saveWeightForDate(E.toIsoDate(new Date()), $('QuickDrawerWeightBox').value, 'Hızlı tartı');
+    });
+
+    // Rest Timer Bar Controls (#1 + #31)
+    $('RestTimerSub15Btn').addEventListener('click', () => {
+      restRemainingSec = Math.max(5, restRemainingSec - 15);
+      updateRestBarUi();
+    });
+    $('RestTimerAdd15Btn').addEventListener('click', () => {
+      restRemainingSec += 15;
+      updateRestBarUi();
+    });
+    $('RestTimerStopBtn').addEventListener('click', () => {
+      if (restInterval) clearInterval(restInterval);
+      restInterval = null;
+      $('RestTimerBar').classList.add('hidden');
+    });
 
     $('DashQuickWaterBtn').addEventListener('click', () => adjustWater(E.toIsoDate(new Date()), 250));
     $('DashQuickWeightBtn').addEventListener('click', () => saveWeightForDate(E.toIsoDate(new Date()), $('DashQuickWeightBox').value, 'Hızlı tartı'));
     $('WorkoutQuickWeightBtn').addEventListener('click', () => saveWeightForDate(workoutDate, $('WorkoutQuickWeightBox').value, 'Spor günü tartısı'));
 
+    // Experiments (#39)
+    $('ExpPresetSelect').addEventListener('change', () => {
+      if ($('ExpPresetSelect').value) $('ExpTitleInput').value = $('ExpPresetSelect').value;
+    });
+    $('StartExperimentBtn').addEventListener('click', () => {
+      const title = $('ExpTitleInput').value.trim();
+      if (!title) { showToast('Deney adı yaz veya listeden seç.'); return; }
+      data.Profile.Experiments = data.Profile.Experiments || [];
+      for (const e of data.Profile.Experiments) e.active = false;
+      data.Profile.Experiments.unshift({ id: E.newId(), title, startDate: E.toIsoDate(new Date()), active: true });
+      $('ExpTitleInput').value = '';
+      $('ExpPresetSelect').selectedIndex = 0;
+      saveAndRefresh(`🧪 7 günlük deney başladı: ${title}`);
+    });
+
     // Nutrition
     $('NutPrevDayBtn').addEventListener('click', () => { nutritionDate = E.addDaysIso(nutritionDate, -1); refreshNutrition(); });
     $('NutNextDayBtn').addEventListener('click', () => { nutritionDate = E.addDaysIso(nutritionDate, 1); refreshNutrition(); });
     $('NutTodayBtn').addEventListener('click', () => { nutritionDate = E.toIsoDate(new Date()); refreshNutrition(); });
-    document.querySelectorAll('.water-adj').forEach((b) => {
-      b.addEventListener('click', () => adjustWater(nutritionDate, parseInt(b.dataset.delta, 10)));
-    });
+    document.querySelectorAll('.water-adj').forEach((b) => b.addEventListener('click', () => adjustWater(nutritionDate, parseInt(b.dataset.delta, 10))));
 
     $('ToggleRoutineEditorBtn').addEventListener('click', () => { routineEditorOpen = !routineEditorOpen; refreshNutrition(); });
     $('CloseRoutineEditorBtn').addEventListener('click', () => { routineEditorOpen = false; refreshNutrition(); });
@@ -1054,10 +1629,7 @@
     });
     $('RoutineRawInputBox').addEventListener('input', () => {
       lastParsedRoutine = E.parseTurkishMeal($('RoutineRawInputBox').value, window.FOOD_DATABASE, data.CustomFoods);
-      if (lastParsedRoutine.items.length === 0) {
-        $('RoutinePreviewText').textContent = '';
-        return;
-      }
+      if (lastParsedRoutine.items.length === 0) { $('RoutinePreviewText').textContent = ''; return; }
       const warn = lastParsedRoutine.unmatchedParts.length > 0 ? ` (Tanınmayan: ${lastParsedRoutine.unmatchedParts.join(', ')})` : '';
       $('RoutinePreviewText').textContent = `Hesaplanan (${lastParsedRoutine.items.length} malzeme): ${lastParsedRoutine.totalCalories} kcal • P:${lastParsedRoutine.totalProteinG}g K:${lastParsedRoutine.totalCarbG}g Y:${lastParsedRoutine.totalFatG}g${warn}`;
     });
@@ -1067,15 +1639,9 @@
       const mealType = $('RoutineMealTypeCombo').value;
       const name = $('RoutineNameBox').value.trim() || `${mealType} Rutinim`;
       data.RoutineMeals.push({
-        Id: E.newId(),
-        MealType: mealType,
-        Name: name,
-        RawIngredientsText: $('RoutineRawInputBox').value.trim(),
-        PortionNote: lastParsedRoutine.summaryPortionText,
-        Calories: lastParsedRoutine.totalCalories,
-        ProteinG: lastParsedRoutine.totalProteinG,
-        CarbG: lastParsedRoutine.totalCarbG,
-        FatG: lastParsedRoutine.totalFatG
+        Id: E.newId(), MealType: mealType, Name: name, RawIngredientsText: $('RoutineRawInputBox').value.trim(),
+        PortionNote: lastParsedRoutine.summaryPortionText, Calories: lastParsedRoutine.totalCalories,
+        ProteinG: lastParsedRoutine.totalProteinG, CarbG: lastParsedRoutine.totalCarbG, FatG: lastParsedRoutine.totalFatG
       });
       $('RoutineNameBox').value = '';
       $('RoutineRawInputBox').value = '';
@@ -1083,9 +1649,7 @@
       saveAndRefresh(`Rutin eklendi: ${name}`);
     });
 
-    document.querySelectorAll('[data-mode]').forEach((b) => {
-      b.addEventListener('click', () => switchExtraMode(b.dataset.mode));
-    });
+    document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => switchExtraMode(b.dataset.mode)));
     $('FoodCategoryPanel').querySelectorAll('.chip').forEach((c) => {
       c.addEventListener('click', () => {
         selectedFoodCategory = c.dataset.cat;
@@ -1094,29 +1658,15 @@
       });
     });
     $('FoodSearchBox').addEventListener('input', refreshFoodPresetList);
-    $('FoodPresetCombo').addEventListener('change', () => {
-      applySelectedPresetDefaults();
-      renderQuickFoodResults($('FoodSearchBox').value);
-    });
+    $('FoodPresetCombo').addEventListener('change', () => { applySelectedPresetDefaults(); renderQuickFoodResults($('FoodSearchBox').value); });
     $('PresetAmountBox').addEventListener('input', updatePresetPreview);
 
     $('QuickAddPresetBtn').addEventListener('click', () => {
       const v = computePresetValues();
       if (!v) return;
-      data.Meals.push({
-        Id: E.newId(),
-        Date: nutritionDate,
-        MealType: $('PresetMealTypeCombo').value,
-        FoodName: v.preset.Name,
-        PortionNote: v.portion,
-        Calories: v.cal,
-        ProteinG: v.prot,
-        CarbG: v.carb,
-        FatG: v.fat
-      });
+      data.Meals.push({ Id: E.newId(), Date: nutritionDate, MealType: $('PresetMealTypeCombo').value, FoodName: v.preset.Name, PortionNote: v.portion, Calories: v.cal, ProteinG: v.prot, CarbG: v.carb, FatG: v.fat });
       saveAndRefresh(`${v.preset.Name} (${v.cal} kcal) eklendi.`);
     });
-
     $('AppendPresetToMixBtn').addEventListener('click', () => {
       const v = computePresetValues();
       if (!v) return;
@@ -1126,7 +1676,6 @@
       switchExtraMode('Mix');
       updateSmartMixPreview();
     });
-
     $('FillMealFromPresetBtn').addEventListener('click', () => {
       const v = computePresetValues();
       if (!v) return;
@@ -1139,7 +1688,6 @@
       $('MealFatBox').value = v.fat;
       switchExtraMode('Manual');
     });
-
     $('DeleteCustomFoodBtn').addEventListener('click', () => {
       const p = getSelectedPreset();
       if (!p || !p.IsCustom) return;
@@ -1155,71 +1703,34 @@
       updateSmartMixPreview();
     });
     $('SmartMixInputBox').addEventListener('input', updateSmartMixPreview);
-    $('ClearMixInputBtn').addEventListener('click', () => {
-      $('SmartMixInputBox').value = '';
-      $('SmartMixNameBox').value = '';
-      updateSmartMixPreview();
-    });
+    $('ClearMixInputBtn').addEventListener('click', () => { $('SmartMixInputBox').value = ''; $('SmartMixNameBox').value = ''; updateSmartMixPreview(); });
     $('AddMixCombinedBtn').addEventListener('click', () => {
       if (lastParsedMix.items.length === 0) { showToast('Önce en az 1 besin yaz.'); return; }
       const mealType = $('SmartMixMealTypeCombo').value;
       const custom = $('SmartMixNameBox').value.trim();
       const foodName = custom || (lastParsedMix.items.length === 1 ? lastParsedMix.items[0].foodName : `${mealType} Karışımı (${lastParsedMix.items.length} kalem)`);
-      data.Meals.push({
-        Id: E.newId(),
-        Date: nutritionDate,
-        MealType: mealType,
-        FoodName: foodName,
-        PortionNote: lastParsedMix.summaryPortionText,
-        Calories: lastParsedMix.totalCalories,
-        ProteinG: lastParsedMix.totalProteinG,
-        CarbG: lastParsedMix.totalCarbG,
-        FatG: lastParsedMix.totalFatG
-      });
-      $('SmartMixInputBox').value = '';
-      $('SmartMixNameBox').value = '';
+      data.Meals.push({ Id: E.newId(), Date: nutritionDate, MealType: mealType, FoodName: foodName, PortionNote: lastParsedMix.summaryPortionText, Calories: lastParsedMix.totalCalories, ProteinG: lastParsedMix.totalProteinG, CarbG: lastParsedMix.totalCarbG, FatG: lastParsedMix.totalFatG });
+      $('SmartMixInputBox').value = ''; $('SmartMixNameBox').value = '';
       saveAndRefresh(`${foodName} (${lastParsedMix.totalCalories} kcal) eklendi.`);
     });
     $('AddMixSeparatelyBtn').addEventListener('click', () => {
       if (lastParsedMix.items.length === 0) { showToast('Önce en az 1 besin yaz.'); return; }
       const mealType = $('SmartMixMealTypeCombo').value;
       for (const it of lastParsedMix.items) {
-        data.Meals.push({
-          Id: E.newId(),
-          Date: nutritionDate,
-          MealType: mealType,
-          FoodName: it.foodName,
-          PortionNote: it.quantityText,
-          Calories: it.calories,
-          ProteinG: it.proteinG,
-          CarbG: it.carbG,
-          FatG: it.fatG
-        });
+        data.Meals.push({ Id: E.newId(), Date: nutritionDate, MealType: mealType, FoodName: it.foodName, PortionNote: it.quantityText, Calories: it.calories, ProteinG: it.proteinG, CarbG: it.carbG, FatG: it.fatG });
       }
       const n = lastParsedMix.items.length;
-      $('SmartMixInputBox').value = '';
-      $('SmartMixNameBox').value = '';
+      $('SmartMixInputBox').value = ''; $('SmartMixNameBox').value = '';
       saveAndRefresh(`${n} kalem ayrı ayrı eklendi.`);
     });
     $('SaveMixToRoutineBtn').addEventListener('click', () => {
       if (lastParsedMix.items.length === 0) { showToast('Rutine kaydetmek için malzeme yaz.'); return; }
       const mealType = $('SmartMixMealTypeCombo').value;
       const name = $('SmartMixNameBox').value.trim() || `${mealType} Rutinim`;
-      data.RoutineMeals.push({
-        Id: E.newId(),
-        MealType: mealType,
-        Name: name,
-        RawIngredientsText: $('SmartMixInputBox').value.trim(),
-        PortionNote: lastParsedMix.summaryPortionText,
-        Calories: lastParsedMix.totalCalories,
-        ProteinG: lastParsedMix.totalProteinG,
-        CarbG: lastParsedMix.totalCarbG,
-        FatG: lastParsedMix.totalFatG
-      });
+      data.RoutineMeals.push({ Id: E.newId(), MealType: mealType, Name: name, RawIngredientsText: $('SmartMixInputBox').value.trim(), PortionNote: lastParsedMix.summaryPortionText, Calories: lastParsedMix.totalCalories, ProteinG: lastParsedMix.totalProteinG, CarbG: lastParsedMix.totalCarbG, FatG: lastParsedMix.totalFatG });
       saveAndRefresh(`⭐ '${name}' rutin tuşlarına eklendi!`);
     });
 
-    // Manuel tabak tahmin butonları
     const platePresets = {
       light: { portion: '1 hafif tabak', cal: 320, prot: 24, carb: 30, fat: 10 },
       home: { portion: '1 lokanta tabağı', cal: 520, prot: 28, carb: 52, fat: 20 },
@@ -1246,17 +1757,7 @@
       const carb = E.round1(Math.max(0, parseFloat($('MealCarbBox').value) || 0));
       const fat = E.round1(Math.max(0, parseFloat($('MealFatBox').value) || 0));
       const portion = $('MealPortionBox').value.trim();
-      data.Meals.push({
-        Id: E.newId(),
-        Date: nutritionDate,
-        MealType: $('MealTypeCombo').value,
-        FoodName: foodName,
-        PortionNote: portion,
-        Calories: cal,
-        ProteinG: prot,
-        CarbG: carb,
-        FatG: fat
-      });
+      data.Meals.push({ Id: E.newId(), Date: nutritionDate, MealType: $('MealTypeCombo').value, FoodName: foodName, PortionNote: portion, Calories: cal, ProteinG: prot, CarbG: carb, FatG: fat });
       if ($('SaveAsCustomFoodCheck').checked) {
         const unit = portion || 'porsiyon';
         data.CustomFoods = data.CustomFoods.filter((f) => f.Name.toLowerCase() !== foodName.toLowerCase());
@@ -1264,16 +1765,55 @@
         $('SaveAsCustomFoodCheck').checked = false;
         refreshFoodPresetList();
       }
-      $('MealFoodBox').value = '';
-      $('MealPortionBox').value = '';
-      $('MealCalBox').value = '0';
-      $('MealProtBox').value = '0';
-      $('MealCarbBox').value = '0';
-      $('MealFatBox').value = '0';
+      $('MealFoodBox').value = ''; $('MealPortionBox').value = ''; $('MealCalBox').value = '0'; $('MealProtBox').value = '0'; $('MealCarbBox').value = '0'; $('MealFatBox').value = '0';
       saveAndRefresh(`${foodName} eklendi.`);
     });
 
-    // Workout
+    // Workout & Optional Live Chrono (#8)
+    $('StartWorkoutSessionBtn').addEventListener('click', () => {
+      liveSessionStartMs = Date.now();
+      $('WorkoutIdleBar').classList.add('hidden');
+      $('LiveWorkoutTimerBar').classList.remove('hidden');
+      if (liveChronoInterval) clearInterval(liveChronoInterval);
+      const tick = () => {
+        const sec = Math.floor((Date.now() - liveSessionStartMs) / 1000);
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        $('LiveChronoText').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+      };
+      tick();
+      liveChronoInterval = setInterval(tick, 1000);
+      showToast('⏱️ Antrenman kronometresi başladı!');
+    });
+
+    $('FinishWorkoutSessionBtn').addEventListener('click', () => {
+      const mins = liveSessionStartMs ? Math.max(1, Math.round((Date.now() - liveSessionStartMs) / 60000)) : 60;
+      if (liveChronoInterval) clearInterval(liveChronoInterval);
+      liveChronoInterval = null;
+      liveSessionStartMs = null;
+      $('LiveWorkoutTimerBar').classList.add('hidden');
+      $('WorkoutIdleBar').classList.remove('hidden');
+
+      const s = data.Workouts.find((w) => w.Date === workoutDate);
+      if (s && !s.IsRestDay) {
+        s.DurationMinutes = mins;
+        saveAndRefresh();
+      }
+      const vol = s ? E.calcSessionVolume(s) : 0;
+      const sets = s ? E.calcSessionSets(s) : 0;
+      const cars = E.round1(vol / 1400);
+      $('VictorySubText').textContent = `${s ? s.Title : 'Antrenman'} • ${mins} dakikada tamamlandı!`;
+      $('VictoryStatsGrid').innerHTML = `
+        <div class="macro-tile"><div class="macro-lbl">SÜRE</div><div class="macro-val c-blue">${mins} dk</div></div>
+        <div class="macro-tile"><div class="macro-lbl">ÇALIŞMA SETİ</div><div class="macro-val c-green">${sets} set</div></div>
+        <div class="macro-tile" style="grid-column:1/-1;"><div class="macro-lbl">TOPLAM KALDIRILAN HACİM</div><div class="macro-val c-amber">${vol} kg</div><div class="macro-unit">≈ ${cars} otomobil ağırlığı!</div></div>
+      `;
+      $('VictoryModal').classList.remove('hidden');
+      playBeep();
+    });
+
+    $('CloseVictoryModalBtn').addEventListener('click', () => $('VictoryModal').classList.add('hidden'));
+
     $('WorkoutPrevWeekBtn').addEventListener('click', () => { workoutDate = E.addDaysIso(workoutDate, -7); refreshWorkout(); });
     $('WorkoutNextWeekBtn').addEventListener('click', () => { workoutDate = E.addDaysIso(workoutDate, 7); refreshWorkout(); });
     $('WorkoutTodayBtn').addEventListener('click', () => { workoutDate = E.toIsoDate(new Date()); refreshWorkout(); });
@@ -1293,10 +1833,7 @@
 
     $('MarkRestDayBtn').addEventListener('click', () => {
       const s = getOrCreateWorkoutSession(workoutDate, 'OFF — Dinlenme Günü');
-      s.IsRestDay = true;
-      s.Title = 'OFF — Dinlenme Günü';
-      s.DurationMinutes = 0;
-      s.Exercises = [];
+      s.IsRestDay = true; s.Title = 'OFF — Dinlenme Günü'; s.DurationMinutes = 0; s.Exercises = [];
       saveAndRefresh('☕ OFF (Dinlenme Günü) kaydedildi.');
     });
 
@@ -1320,17 +1857,12 @@
       const setsCount = E.clamp(parseInt($('ExerciseSetsBox').value, 10) || 3, 1, 15);
       const reps = Math.max(1, parseInt($('ExerciseRepsBox').value, 10) || 8);
       const weight = Math.max(0, E.round1(parseFloat($('ExerciseWeightBox').value) || 0));
-      const setEntries = Array.from({ length: setsCount }, () => ({ weightKg: weight, reps }));
+      const setEntries = Array.from({ length: setsCount }, () => ({ weightKg: weight, reps, type: 'N' }));
       const s = getOrCreateWorkoutSession(workoutDate, $('WorkoutTitleBox').value.trim() || 'Antrenman');
       s.IsRestDay = false;
       s.Exercises.push(E.syncExerciseFromSets({
-        Id: E.newId(),
-        ExerciseName: name,
-        MuscleGroup: $('MuscleGroupCombo').value,
-        Sets: setsCount,
-        Reps: reps,
-        WeightKg: weight,
-        SetEntries: setEntries
+        Id: E.newId(), ExerciseName: name, MuscleGroup: $('MuscleGroupCombo').value,
+        Sets: setsCount, Reps: reps, WeightKg: weight, SetEntries: setEntries, EffortFeel: ''
       }));
       $('CustomExerciseNameInput').value = '';
       saveAndRefresh(`${name} (${setsCount} set) eklendi!`);
@@ -1355,26 +1887,76 @@
 
       if (!prev) { showToast('Kopyalanacak önceki antrenman bulunamadı.'); return; }
       const s = getOrCreateWorkoutSession(workoutDate, prev.Title);
-      s.IsRestDay = false;
-      s.Title = prev.Title;
-      s.DurationMinutes = prev.DurationMinutes;
+      s.IsRestDay = false; s.Title = prev.Title; s.DurationMinutes = prev.DurationMinutes;
       s.Exercises = (prev.Exercises || []).map((ex) => {
         const clonedSets = Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0
-          ? ex.SetEntries.map((st) => ({ ...st }))
+          ? ex.SetEntries.map((st) => ({ ...st, type: st.type || 'N' }))
           : E.ensureSetEntries({ ...ex });
         return { ...ex, Id: E.newId(), SetEntries: clonedSets };
       });
       saveAndRefresh(`Önceki '${prev.Title}' (${prev.Date}) kopyalandı!`);
     });
 
-    // Analytics
+    // Analytics, Vault (#11) & Budget (#33)
     $('CalPrevMonthBtn').addEventListener('click', () => { calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar(); });
     $('CalNextMonthBtn').addEventListener('click', () => { calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar(); });
     $('CalOpenWorkoutBtn').addEventListener('click', () => { workoutDate = selectedCalDate; switchTab('Workout'); refreshWorkout(); });
     $('CalOpenNutritionBtn').addEventListener('click', () => { nutritionDate = selectedCalDate; switchTab('Nutrition'); refreshNutrition(); });
     $('AnalyticsExerciseCombo').addEventListener('change', refreshAnalytics);
 
-    // Profile (Sadeleştirilmiş)
+    $('VaultPhotoInput').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        showToast('Fotoğraf küçültülüyor...');
+        const dataUrl = await V.compressImageFile(file);
+        await V.addPhoto({
+          date: $('VaultPhotoDate').value || E.toIsoDate(new Date()),
+          weightKg: parseFloat($('VaultPhotoWeight').value) || data.Profile.CurrentWeightKg,
+          note: $('VaultPhotoNote').value.trim(),
+          dataUrl
+        });
+        $('VaultPhotoNote').value = '';
+        showToast('📸 Fotoğraf kasana kaydedildi!');
+        loadAndRenderVault();
+      } catch (err) {
+        showToast('Fotoğraf eklenemedi: ' + err.message);
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    $('VaultBeforeSelect').addEventListener('change', updateVaultCompareImages);
+    $('VaultAfterSelect').addEventListener('change', updateVaultCompareImages);
+    $('VaultCompareRange').addEventListener('input', () => {
+      const pct = $('VaultCompareRange').value;
+      $('VaultAfterOverlay').style.width = `${pct}%`;
+      $('VaultSliderLine').style.left = `${pct}%`;
+    });
+
+    $('TogglePriceEditorBtn').addEventListener('click', () => {
+      priceEditorOpen = !priceEditorOpen;
+      refreshBudgetTab(E.toIsoDate(new Date()));
+    });
+    $('SavePricesBtn').addEventListener('click', () => {
+      data.Profile.FoodPrices = data.Profile.FoodPrices || {};
+      $('PriceEditorFields').querySelectorAll('[data-price-key]').forEach((inp) => {
+        const val = parseFloat(inp.value);
+        if (!Number.isNaN(val) && val > 0) data.Profile.FoodPrices[inp.dataset.priceKey] = val;
+      });
+      priceEditorOpen = false;
+      saveAndRefresh('💸 Market fiyatların güncellendi!');
+    });
+
+    // Profile & Pause Mode (#32)
+    $('PauseModeButtons').querySelectorAll('.pause-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        data.Profile.PauseMode = b.dataset.pause;
+        const msgMap = { none: '🟢 Normal takip moduna geçildi.', exam: '📚 Sınav Haftası modu: aktif serin donduruldu!', sick: '🤒 Hastalık modu: geçmiş olsun, serin donduruldu!', vacation: '🏖️ Tatil modu: iyi dinlenmeler, serin donduruldu!' };
+        saveAndRefresh(msgMap[b.dataset.pause] || 'Durum güncellendi.');
+      });
+    });
+
     $('SaveProfileBtn').addEventListener('click', () => {
       data.Profile.Name = $('ProfNameBox').value.trim() || 'Sporcu';
       data.Profile.HeightCm = E.clamp(parseFloat($('ProfHeightBox').value) || 178, 120, 230);
@@ -1383,15 +1965,8 @@
       saveAndRefresh('Bilgilerin kaydedildi!');
     });
 
-    $('ToggleReportPreviewBtn').addEventListener('click', () => {
-      reportPreviewOpen = !reportPreviewOpen;
-      refreshProfile();
-    });
-
-    $('ToggleGoalsPanelBtn').addEventListener('click', () => {
-      goalsPanelOpen = !goalsPanelOpen;
-      refreshProfile();
-    });
+    $('ToggleReportPreviewBtn').addEventListener('click', () => { reportPreviewOpen = !reportPreviewOpen; refreshProfile(); });
+    $('ToggleGoalsPanelBtn').addEventListener('click', () => { goalsPanelOpen = !goalsPanelOpen; refreshProfile(); });
 
     $('AutoCalcMacrosBtn').addEventListener('click', () => {
       const temp = {
@@ -1403,11 +1978,8 @@
         WeeklyWorkoutGoal: E.clamp(parseInt($('ProfWeeklyWorkoutsBox').value, 10) || 4, 1, 7)
       };
       const rec = E.calculateRecommendedMacros(temp);
-      $('ProfCalBox').value = rec.calories;
-      $('ProfProtBox').value = rec.protein;
-      $('ProfCarbBox').value = rec.carb;
-      $('ProfFatBox').value = rec.fat;
-      $('ProfWaterBox').value = rec.waterMl;
+      $('ProfCalBox').value = rec.calories; $('ProfProtBox').value = rec.protein;
+      $('ProfCarbBox').value = rec.carb; $('ProfFatBox').value = rec.fat; $('ProfWaterBox').value = rec.waterMl;
       showToast('Makro önerisi hesaplandı.');
     });
 
@@ -1491,7 +2063,7 @@
           window.location.reload();
         }
       });
-      navigator.serviceWorker.register('./sw.js?v=6.2').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=7.0').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });

@@ -1,11 +1,13 @@
-const CACHE_NAME = 'gymtakip-v6.2';
+const CACHE_NAME = 'gymtakip-v7.0';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=6.2',
-  './foods.js?v=6.2',
-  './engine.js?v=6.2',
-  './app.js?v=6.2',
+  './styles.css?v=7.0',
+  './foods.js?v=7.0',
+  './engine.js?v=7.0',
+  './science.js?v=7.0',
+  './vault.js?v=7.0',
+  './app.js?v=7.0',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png'

@@ -54,23 +54,33 @@ window.GymEngine = (() => {
       .trim();
   }
 
-  // ==================== SET-BY-SET HELPERS ====================
+  // ==================== SET-BY-SET HELPERS (N / W / D / F) ====================
   function ensureSetEntries(ex) {
     if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      for (const s of ex.SetEntries) {
+        if (!s.type) s.type = 'N';
+      }
       return ex.SetEntries;
     }
     const count = Math.max(1, Number(ex.Sets) || 1);
     const reps = Math.max(1, Number(ex.Reps) || 10);
     const weight = round1(Number(ex.WeightKg) || 0);
-    ex.SetEntries = Array.from({ length: count }, () => ({ weightKg: weight, reps }));
+    ex.SetEntries = Array.from({ length: count }, () => ({ weightKg: weight, reps, type: 'N' }));
     return ex.SetEntries;
+  }
+
+  function getWorkingSets(ex) {
+    const all = ensureSetEntries({ ...ex });
+    const work = all.filter((s) => (s.type || 'N') !== 'W');
+    return work.length > 0 ? work : all;
   }
 
   function syncExerciseFromSets(ex) {
     const list = ensureSetEntries(ex);
-    ex.Sets = list.length;
-    const maxW = list.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0);
-    const topSet = list.find((s) => (Number(s.weightKg) || 0) === maxW) || list[0];
+    const work = getWorkingSets(ex);
+    ex.Sets = work.length;
+    const maxW = work.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0);
+    const topSet = work.find((s) => (Number(s.weightKg) || 0) === maxW) || work[0] || list[0];
     ex.WeightKg = round1(maxW);
     ex.Reps = Math.max(1, Number(topSet.reps) || 1);
     return ex;
@@ -78,26 +88,27 @@ window.GymEngine = (() => {
 
   function getExerciseMaxWeight(ex) {
     if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
-      return round1(ex.SetEntries.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0));
+      const work = getWorkingSets(ex);
+      return round1(work.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0));
     }
     return round1(Number(ex.WeightKg) || 0);
   }
 
   function getExerciseSetCount(ex) {
-    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) return ex.SetEntries.length;
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) return getWorkingSets(ex).length;
     return Number(ex.Sets) || 0;
   }
 
   function calcExerciseVolume(ex) {
     if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
-      return round1(ex.SetEntries.reduce((sum, s) => sum + ((Number(s.weightKg) || 0) * (Number(s.reps) || 0)), 0));
+      return round1(getWorkingSets(ex).reduce((sum, s) => sum + ((Number(s.weightKg) || 0) * (Number(s.reps) || 0)), 0));
     }
     return round1((Number(ex.Sets) || 0) * (Number(ex.Reps) || 0) * (Number(ex.WeightKg) || 0));
   }
 
   function calcEstimated1RM(ex) {
     if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
-      return round1(ex.SetEntries.reduce((best, s) => {
+      return round1(getWorkingSets(ex).reduce((best, s) => {
         const w = Number(s.weightKg) || 0;
         const r = Number(s.reps) || 0;
         const est = w > 0 ? w * (1.0 + r / 30.0) : 0;
@@ -111,13 +122,14 @@ window.GymEngine = (() => {
 
   function formatExerciseSetsSummary(ex) {
     if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
-      const first = ex.SetEntries[0];
-      const allSame = ex.SetEntries.every((s) =>
+      const work = getWorkingSets(ex);
+      const first = work[0];
+      const allSame = work.every((s) =>
         round1(s.weightKg) === round1(first.weightKg) && Number(s.reps) === Number(first.reps));
       if (allSame) {
-        return `${ex.SetEntries.length}x${first.reps} @ ${round1(first.weightKg)} kg`;
+        return `${work.length}x${first.reps} @ ${round1(first.weightKg)} kg`;
       }
-      return ex.SetEntries.map((s) => `${round1(s.weightKg)}kg×${s.reps}`).join(', ');
+      return work.map((s) => `${s.type && s.type !== 'N' ? `[${s.type}] ` : ''}${round1(s.weightKg)}kg×${s.reps}`).join(', ');
     }
     return `${ex.Sets}x${ex.Reps} @ ${round1(ex.WeightKg)} kg`;
   }
@@ -460,8 +472,18 @@ window.GymEngine = (() => {
       ...(data.Meals || []).map((m) => m.Date)
     ]);
     if (activeDates.size === 0) return 0;
+
+    const paused = Boolean(data.Profile && data.Profile.PauseMode && data.Profile.PauseMode !== 'none');
     let cursor = refIso;
-    if (!activeDates.has(cursor)) cursor = addDaysIso(cursor, -1);
+    if (!activeDates.has(cursor)) {
+      if (paused) {
+        const sorted = [...activeDates].filter((d) => d <= refIso).sort();
+        if (sorted.length === 0) return 0;
+        cursor = sorted[sorted.length - 1];
+      } else {
+        cursor = addDaysIso(cursor, -1);
+      }
+    }
     let streak = 0;
     while (activeDates.has(cursor)) {
       streak++;
@@ -546,18 +568,19 @@ window.GymEngine = (() => {
   function createTemplateExercisesWithLastWeights(data, splitKey) {
     const tpl = (window.WORKOUT_SPLIT_TEMPLATES || {})[splitKey] || [];
     return tpl.map((item) => {
-      const { lastLog } = getLastExercisePerformance(data, item.exerciseName);
+      const { lastLog, lastDate } = getLastExercisePerformance(data, item.exerciseName);
       let setEntries;
       if (lastLog && Array.isArray(lastLog.SetEntries) && lastLog.SetEntries.length > 0) {
         setEntries = lastLog.SetEntries.map((s) => ({
           weightKg: round1(Number(s.weightKg) || 0),
-          reps: Math.max(1, Number(s.reps) || item.defaultReps)
+          reps: Math.max(1, Number(s.reps) || item.defaultReps),
+          type: s.type || 'N'
         }));
       } else {
         const count = lastLog && lastLog.Sets > 0 ? lastLog.Sets : item.defaultSets;
         const reps = lastLog && lastLog.Reps > 0 ? lastLog.Reps : item.defaultReps;
         const wKg = lastLog ? getExerciseMaxWeight(lastLog) : 0;
-        setEntries = Array.from({ length: count }, () => ({ weightKg: wKg, reps }));
+        setEntries = Array.from({ length: count }, () => ({ weightKg: wKg, reps, type: 'N' }));
       }
 
       const ex = {
@@ -567,7 +590,9 @@ window.GymEngine = (() => {
         Sets: setEntries.length,
         Reps: setEntries[0].reps,
         WeightKg: setEntries[0].weightKg,
-        SetEntries: setEntries
+        SetEntries: setEntries,
+        EffortFeel: '',
+        LastSummary: lastLog ? `${lastDate}: ${formatExerciseSetsSummary(lastLog)}` : ''
       };
       return syncExerciseFromSets(ex);
     });
@@ -912,13 +937,14 @@ window.GymEngine = (() => {
     const weeklyCount = getWeeklyWorkoutCount(data, todayIso);
     const streak = getActiveStreakDays(data, todayIso);
     const p = data.Profile;
+    const pauseNote = p.PauseMode && p.PauseMode !== 'none' ? ` | 🛡️ Mola Modu: ${p.PauseMode}` : '';
 
     const lines = [
       `# GymTakip İlerleme Raporu (${formatTurkishDate(todayIso)})`,
       '',
       '## Profil',
       `- **Sporcu:** ${p.Name} (${p.Age} yaş, ${p.HeightCm} cm)`,
-      `- **Kilo:** ${p.CurrentWeightKg} kg → Hedef: ${p.TargetWeightKg} kg`,
+      `- **Kilo:** ${p.CurrentWeightKg} kg → Hedef: ${p.TargetWeightKg} kg${pauseNote}`,
       p.GoalsEnabled
         ? `- **Günlük Hedefler:** ${p.DailyCalorieGoal} kcal | P: ${p.DailyProteinGoal}g | K: ${p.DailyCarbGoal}g | Y: ${p.DailyFatGoal}g | Su: ${p.DailyWaterGoalMl} ml`
         : '- **Takip Modu:** Gözlem (Henüz sabit makro hedefi konmadı)',
@@ -981,6 +1007,7 @@ window.GymEngine = (() => {
     newId,
     foldTurkish,
     ensureSetEntries,
+    getWorkingSets,
     syncExerciseFromSets,
     getExerciseMaxWeight,
     getExerciseSetCount,
