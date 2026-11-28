@@ -1,4 +1,4 @@
-// GymTakip v7.0 — Mobil PWA Ana Uygulama Kontrolcüsü (Tüm Onaylı 28 Özellik)
+// GymTakip v7.1 — Mobil PWA Ana Uygulama Kontrolcüsü (Tüm Onaylı 28 Özellik)
 (() => {
   const E = window.GymEngine;
   const S = window.GymScience;
@@ -24,6 +24,7 @@
         NutritionRoutineSetupDone: true,
         RoutineDefaultsInitializedV6: true,
         LastDailyRoutinePromptDate: '',
+        MarineChickenSyncV71: true,
         Name: 'Sporcu',
         Age: 22,
         HeightCm: 178,
@@ -64,6 +65,7 @@
         return fresh;
       }
       const parsed = JSON.parse(raw);
+      const needsMarineChickenSync = !(parsed.Profile && parsed.Profile.MarineChickenSyncV71);
       const base = createEmptyData();
       const merged = {
         Profile: { ...base.Profile, ...(parsed.Profile || {}) },
@@ -86,6 +88,60 @@
         if (!cf.Category) cf.Category = 'Favorilerim';
         if (!cf.BaseAmount || cf.BaseAmount <= 0) cf.BaseAmount = 1;
       }
+
+      if (needsMarineChickenSync) {
+        const marineValues = {
+          Name: '1 Poşet Marine Tavuk (371 g çiğ)',
+          RawIngredientsText: '1 poşet marine tavuk (371 g çiğ)',
+          PortionNote: '1 poşet marine tavuk (371 g çiğ)',
+          MealType: 'Akşam',
+          Calories: 505,
+          ProteinG: 84,
+          CarbG: 6,
+          FatG: 16
+        };
+        const existingRoutine = merged.RoutineMeals.find((r) => {
+          const folded = E.foldTurkish(r.Name || '');
+          return r.Id === 'routine_tavuk' || (folded.includes('tavuk') && !folded.includes('tantuni'));
+        });
+        if (existingRoutine) {
+          Object.assign(existingRoutine, marineValues);
+        } else {
+          merged.RoutineMeals.push({ Id: 'routine_tavuk', ...marineValues });
+        }
+
+        const todayTarget = '2026-11-28';
+        const existingTodayMeal = merged.Meals.find((m) => {
+          if (m.Date !== todayTarget) return false;
+          const fn = E.foldTurkish(m.FoodName || '');
+          return fn.includes('300g tavuk') || fn.includes('tavuk + 1 lavas') || fn.includes('marine tavuk');
+        });
+        if (existingTodayMeal) {
+          existingTodayMeal.FoodName = marineValues.Name;
+          existingTodayMeal.PortionNote = marineValues.PortionNote;
+          existingTodayMeal.MealType = marineValues.MealType;
+          existingTodayMeal.Calories = marineValues.Calories;
+          existingTodayMeal.ProteinG = marineValues.ProteinG;
+          existingTodayMeal.CarbG = marineValues.CarbG;
+          existingTodayMeal.FatG = marineValues.FatG;
+        } else {
+          merged.Meals.push({
+            Id: E.newId(),
+            Date: todayTarget,
+            MealType: marineValues.MealType,
+            FoodName: marineValues.Name,
+            PortionNote: marineValues.PortionNote,
+            Calories: marineValues.Calories,
+            ProteinG: marineValues.ProteinG,
+            CarbG: marineValues.CarbG,
+            FatG: marineValues.FatG
+          });
+        }
+
+        merged.Profile.MarineChickenSyncV71 = true;
+        saveData(merged);
+      }
+
       return merged;
     } catch {
       return createEmptyData();
@@ -2063,7 +2119,7 @@
           window.location.reload();
         }
       });
-      navigator.serviceWorker.register('./sw.js?v=7.0').then((reg) => {
+      navigator.serviceWorker.register('./sw.js?v=7.1').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });

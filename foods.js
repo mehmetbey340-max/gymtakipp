@@ -5967,15 +5967,15 @@ window.DEFAULT_ROUTINE_MEALS = [
         "CarbG":  41.4
     },
     {
-        "RawIngredientsText":  "300 gr tavuk göğsü 1 adet lavaş",
+        "RawIngredientsText":  "1 poşet marine tavuk (371 g çiğ)",
         "Id":  "routine_tavuk",
-        "PortionNote":  "300 g tavuk göğsü + 1 adet lavaş",
-        "FatG":  12.3,
-        "Name":  "300g Tavuk + 1 Lavaş",
-        "Calories":  660,
+        "PortionNote":  "1 poşet marine tavuk (371 g çiğ)",
+        "FatG":  16,
+        "Name":  "1 Poşet Marine Tavuk (371 g çiğ)",
+        "Calories":  505,
         "MealType":  "Akşam",
-        "ProteinG":  97.9,
-        "CarbG":  31.9
+        "ProteinG":  84,
+        "CarbG":  6
     },
     {
         "RawIngredientsText":  "1 adet waspco protein bar",
