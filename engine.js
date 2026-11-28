@@ -1,4 +1,4 @@
-// GymTakip v6.0 — Birebir Hesaplama, Türkçe Besin Çözümleyici & Analiz Motoru
+// GymTakip v6.1 — Set-Set Antrenman, Türkçe Besin Çözümleyici & Gözlem/Analiz Motoru
 window.GymEngine = (() => {
   const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
   const round1 = (v) => Math.round((Number(v) || 0) * 10) / 10;
@@ -54,6 +54,83 @@ window.GymEngine = (() => {
       .trim();
   }
 
+  // ==================== SET-BY-SET HELPERS ====================
+  function ensureSetEntries(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      return ex.SetEntries;
+    }
+    const count = Math.max(1, Number(ex.Sets) || 1);
+    const reps = Math.max(1, Number(ex.Reps) || 10);
+    const weight = round1(Number(ex.WeightKg) || 0);
+    ex.SetEntries = Array.from({ length: count }, () => ({ weightKg: weight, reps }));
+    return ex.SetEntries;
+  }
+
+  function syncExerciseFromSets(ex) {
+    const list = ensureSetEntries(ex);
+    ex.Sets = list.length;
+    const maxW = list.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0);
+    const topSet = list.find((s) => (Number(s.weightKg) || 0) === maxW) || list[0];
+    ex.WeightKg = round1(maxW);
+    ex.Reps = Math.max(1, Number(topSet.reps) || 1);
+    return ex;
+  }
+
+  function getExerciseMaxWeight(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      return round1(ex.SetEntries.reduce((m, s) => Math.max(m, Number(s.weightKg) || 0), 0));
+    }
+    return round1(Number(ex.WeightKg) || 0);
+  }
+
+  function getExerciseSetCount(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) return ex.SetEntries.length;
+    return Number(ex.Sets) || 0;
+  }
+
+  function calcExerciseVolume(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      return round1(ex.SetEntries.reduce((sum, s) => sum + ((Number(s.weightKg) || 0) * (Number(s.reps) || 0)), 0));
+    }
+    return round1((Number(ex.Sets) || 0) * (Number(ex.Reps) || 0) * (Number(ex.WeightKg) || 0));
+  }
+
+  function calcEstimated1RM(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      return round1(ex.SetEntries.reduce((best, s) => {
+        const w = Number(s.weightKg) || 0;
+        const r = Number(s.reps) || 0;
+        const est = w > 0 ? w * (1.0 + r / 30.0) : 0;
+        return Math.max(best, est);
+      }, 0));
+    }
+    const w = Number(ex.WeightKg) || 0;
+    const r = Number(ex.Reps) || 0;
+    return w > 0 ? round1(w * (1.0 + r / 30.0)) : 0;
+  }
+
+  function formatExerciseSetsSummary(ex) {
+    if (Array.isArray(ex.SetEntries) && ex.SetEntries.length > 0) {
+      const first = ex.SetEntries[0];
+      const allSame = ex.SetEntries.every((s) =>
+        round1(s.weightKg) === round1(first.weightKg) && Number(s.reps) === Number(first.reps));
+      if (allSame) {
+        return `${ex.SetEntries.length}x${first.reps} @ ${round1(first.weightKg)} kg`;
+      }
+      return ex.SetEntries.map((s) => `${round1(s.weightKg)}kg×${s.reps}`).join(', ');
+    }
+    return `${ex.Sets}x${ex.Reps} @ ${round1(ex.WeightKg)} kg`;
+  }
+
+  function calcSessionVolume(w) {
+    return round1((w.Exercises || []).reduce((s, e) => s + calcExerciseVolume(e), 0));
+  }
+
+  function calcSessionSets(w) {
+    return (w.Exercises || []).reduce((s, e) => s + getExerciseSetCount(e), 0);
+  }
+
+  // ==================== FOOD DB & PARSER ====================
   function convertUnitToGrams(food, amount, unit) {
     switch (unit) {
       case 'g': return amount;
@@ -94,7 +171,6 @@ window.GymEngine = (() => {
     });
   }
 
-  // ==================== TURKISH MEAL PARSER ====================
   const UNIT_PATTERNS = [
     ['yemek kasigi', 'yemek kaşığı'],
     ['corba kasigi', 'yemek kaşığı'],
@@ -153,7 +229,7 @@ window.GymEngine = (() => {
     s = s.replace(/(?<![\p{L}\d])yarim(?![\p{L}\d])/gu, '0.5');
     s = s.replace(/(?<![\p{L}\d])çeyrek(?![\p{L}\d])/gu, '0.25');
     s = s.replace(/(?<![\p{L}\d])ceyrek(?![\p{L}\d])/gu, '0.25');
-    s = s.replace(/(?<![\p{L}\d])bir(?=\s+(?:yemek|tatlı|tatli|çay|cay|su|adet|dilim|ölçek|olcek|porsiyon|kase|kutu|avuç|avuc|fincan|kupa|şişe|sise|paket|muz|yumurta|elma|lahmacun|simit|tost|döner|doner|tantuni|mocha|latte|kahve|bar|waspco|cappuccino|americano|soda|kola|gofret|cips|börek|borek|poğaça|pogaca|açma|acma|kruvasan|waffle|pankek|baklava|dondurma|kumpir))/gu, '1');
+    s = s.replace(/(?<![\p{L}\d])bir(?=\s+(?:yemek|tatlı|tatli|çay|cay|su|adet|dilim|ölçek|olcek|porsiyon|kase|kutu|avuç|avuc|fincan|kupa|şişe|sise|paket|muz|yumurta|elma|lahmacun|simit|tost|döner|doner|tantuni|mocha|latte|kahve|bar|waspco|cappuccino|americano|soda|kola|gofret|cips|börek|borek|poğaça|pogaca|açma|acma|kruvasan|waffle|pankek|baklava|dondurma|kumpir|pilav|makarna|tavuk|corba|çorba))/gu, '1');
     s = s.replace(/(?<![\p{L}\d])iki(?=\s+)/gu, '2');
     s = s.replace(/(?<![\p{L}\d])üç(?=\s+)/gu, '3');
     s = s.replace(/(?<![\p{L}\d])dört(?=\s+)/gu, '4');
@@ -223,11 +299,18 @@ window.GymEngine = (() => {
     }
 
     const normalized = normalizeNumberWords(rawInput.trim());
-    const primaryChunks = normalized.split(/[\r\n+;,]+/).filter((x) => x.trim());
-    const segments = [];
+    // Split on separators and Turkish conjunctions ('ve', 'ile', 'artı') before numeric chunks
+    const rawChunks = normalized.split(/[\r\n+;,]+/).filter((x) => x.trim());
+    const primaryChunks = [];
+    for (const rc of rawChunks) {
+      for (const sub of rc.split(/\s+(?:ve|ile|artı|arti)\s+/i)) {
+        if (sub && sub.trim()) primaryChunks.push(sub.trim());
+      }
+    }
 
+    const segments = [];
     for (const chunk of primaryChunks) {
-      const split = chunk.trim().split(/(?<![\p{L}\d.,])(?=\d+(?:[.,]\d+)?(?:\s|[\p{L}]))/gu);
+      const split = chunk.split(/(?<![\p{L}\d.,])(?=\d+(?:[.,]\d+)?(?:\s|[\p{L}]))/gu);
       for (const s of split) {
         if (s && s.trim()) segments.push(s.trim());
       }
@@ -321,24 +404,6 @@ window.GymEngine = (() => {
   }
 
   // ==================== ANALYTICS ====================
-  function calcExerciseVolume(e) {
-    return round1((Number(e.Sets) || 0) * (Number(e.Reps) || 0) * (Number(e.WeightKg) || 0));
-  }
-
-  function calcEstimated1RM(e) {
-    const w = Number(e.WeightKg) || 0;
-    const r = Number(e.Reps) || 0;
-    return w > 0 ? round1(w * (1.0 + r / 30.0)) : 0;
-  }
-
-  function calcSessionVolume(w) {
-    return round1((w.Exercises || []).reduce((s, e) => s + calcExerciseVolume(e), 0));
-  }
-
-  function calcSessionSets(w) {
-    return (w.Exercises || []).reduce((s, e) => s + (Number(e.Sets) || 0), 0);
-  }
-
   function getDailySummary(data, dateIso) {
     const meals = (data.Meals || []).filter((m) => m.Date === dateIso);
     const workouts = (data.Workouts || []).filter((w) => w.Date === dateIso);
@@ -362,7 +427,7 @@ window.GymEngine = (() => {
   function getWeekBounds(refIso) {
     const [y, m, d] = refIso.split('-').map(Number);
     const dt = new Date(y, m - 1, d);
-    const day = dt.getDay(); // 0=Sun .. 6=Sat
+    const day = dt.getDay();
     const diff = day === 0 ? 6 : day - 1;
     const monday = new Date(dt);
     monday.setDate(dt.getDate() - diff);
@@ -373,22 +438,20 @@ window.GymEngine = (() => {
 
   function getWeeklyWorkoutCount(data, refIso) {
     const { startIso, endIso } = getWeekBounds(refIso);
-    const dates = new Set(
+    return new Set(
       (data.Workouts || [])
         .filter((w) => !w.IsRestDay && w.Date >= startIso && w.Date <= endIso)
         .map((w) => w.Date)
-    );
-    return dates.size;
+    ).size;
   }
 
   function getWeeklyRestDayCount(data, refIso) {
     const { startIso, endIso } = getWeekBounds(refIso);
-    const dates = new Set(
+    return new Set(
       (data.Workouts || [])
         .filter((w) => w.IsRestDay && w.Date >= startIso && w.Date <= endIso)
         .map((w) => w.Date)
-    );
-    return dates.size;
+    ).size;
   }
 
   function getActiveStreakDays(data, refIso) {
@@ -407,6 +470,28 @@ window.GymEngine = (() => {
     return streak;
   }
 
+  function getRecent7DayNutritionStats(data, refIso) {
+    const start7Iso = addDaysIso(refIso, -6);
+    const byDate = new Map();
+    for (const m of (data.Meals || []).filter((x) => x.Date >= start7Iso && x.Date <= refIso)) {
+      if (!byDate.has(m.Date)) byDate.set(m.Date, { cal: 0, prot: 0, carb: 0, fat: 0 });
+      const row = byDate.get(m.Date);
+      row.cal += m.Calories || 0;
+      row.prot += m.ProteinG || 0;
+      row.carb += m.CarbG || 0;
+      row.fat += m.FatG || 0;
+    }
+    const days = [...byDate.values()];
+    if (days.length === 0) return { loggedDays: 0, avgCal: 0, avgProt: 0, avgCarb: 0, avgFat: 0 };
+    return {
+      loggedDays: days.length,
+      avgCal: Math.round(days.reduce((s, d) => s + d.cal, 0) / days.length),
+      avgProt: round1(days.reduce((s, d) => s + d.prot, 0) / days.length),
+      avgCarb: round1(days.reduce((s, d) => s + d.carb, 0) / days.length),
+      avgFat: round1(days.reduce((s, d) => s + d.fat, 0) / days.length)
+    };
+  }
+
   function getPersonalRecords(data) {
     const map = new Map();
     for (const w of (data.Workouts || []).filter((x) => !x.IsRestDay)) {
@@ -422,7 +507,7 @@ window.GymEngine = (() => {
     const prs = [];
     for (const entries of map.values()) {
       entries.sort((a, b) => b.date.localeCompare(a.date));
-      const bestWeight = Math.max(...entries.map((x) => x.ex.WeightKg || 0));
+      const bestWeight = Math.max(...entries.map((x) => getExerciseMaxWeight(x.ex)));
       const best1RM = Math.max(...entries.map((x) => calcEstimated1RM(x.ex)));
       const bestVol = Math.max(...entries.map((x) => calcExerciseVolume(x.ex)));
       const distinctDates = new Set(entries.map((x) => x.date));
@@ -454,7 +539,7 @@ window.GymEngine = (() => {
     return {
       lastLog: matches[0].log,
       lastDate: matches[0].date,
-      prWeight: Math.max(...matches.map((m) => m.log.WeightKg || 0))
+      prWeight: Math.max(...matches.map((m) => getExerciseMaxWeight(m.log)))
     };
   }
 
@@ -462,14 +547,29 @@ window.GymEngine = (() => {
     const tpl = (window.WORKOUT_SPLIT_TEMPLATES || {})[splitKey] || [];
     return tpl.map((item) => {
       const { lastLog } = getLastExercisePerformance(data, item.exerciseName);
-      return {
+      let setEntries;
+      if (lastLog && Array.isArray(lastLog.SetEntries) && lastLog.SetEntries.length > 0) {
+        setEntries = lastLog.SetEntries.map((s) => ({
+          weightKg: round1(Number(s.weightKg) || 0),
+          reps: Math.max(1, Number(s.reps) || item.defaultReps)
+        }));
+      } else {
+        const count = lastLog && lastLog.Sets > 0 ? lastLog.Sets : item.defaultSets;
+        const reps = lastLog && lastLog.Reps > 0 ? lastLog.Reps : item.defaultReps;
+        const wKg = lastLog ? getExerciseMaxWeight(lastLog) : 0;
+        setEntries = Array.from({ length: count }, () => ({ weightKg: wKg, reps }));
+      }
+
+      const ex = {
         Id: newId(),
         ExerciseName: item.exerciseName,
         MuscleGroup: item.muscleGroup,
-        Sets: lastLog && lastLog.Sets > 0 ? lastLog.Sets : item.defaultSets,
-        Reps: lastLog && lastLog.Reps > 0 ? lastLog.Reps : item.defaultReps,
-        WeightKg: lastLog ? (lastLog.WeightKg || 0) : 0
+        Sets: setEntries.length,
+        Reps: setEntries[0].reps,
+        WeightKg: setEntries[0].weightKg,
+        SetEntries: setEntries
       };
+      return syncExerciseFromSets(ex);
     });
   }
 
@@ -500,16 +600,15 @@ window.GymEngine = (() => {
   function buildCustomPlanSummary(data) {
     const p = data.Profile;
     const lines = [
-      `🎯 ${p.Name} İçin Kişisel Program (${p.GoalType})`,
-      `• Yer & Seviye: ${p.TrainingLocation} • ${p.ExperienceLevel}`,
-      `• Günlük Makro Hedefi: ${p.DailyCalorieGoal} kcal | Protein: ${p.DailyProteinGoal}g | Karb: ${p.DailyCarbGoal}g | Yağ: ${p.DailyFatGoal}g | Su: ${p.DailyWaterGoalMl} ml`,
+      `🎯 ${p.Name} İçin Kişisel Program`,
+      p.GoalsEnabled
+        ? `• Günlük Hedef: ${p.DailyCalorieGoal} kcal | P: ${p.DailyProteinGoal}g | K: ${p.DailyCarbGoal}g | Y: ${p.DailyFatGoal}g | Su: ${p.DailyWaterGoalMl} ml`
+        : '• Mod: Gözlem & Kayıt (1-2 hafta sonra rapora göre hedef belirlenecek)',
       '',
-      '🏋️ İtiş / Çekiş / Üst Vücut Yapısı:',
-      '• İtiş Günü: Chest Press, Pec Deck Fly, Shoulder Press, Lateral Raise, Halatlı Arka Kol',
-      '• Çekiş Günü: Lat Pulldown, Seated Cable Row, Halatlı Sırt (Rope Pullover), Ters Pec Deck Fly, Hammer Curl, Dumbbell Curl',
-      '• Üst Vücut Günü: İtiş + Çekiş kombinasyonu | Dinlenme günleri: ☕ OFF',
-      '',
-      `🥗 Beslenme: Günlük rutin öğünlerini tek tıkla girip ekstra yediklerini üzerine ekleyebilirsin (Hedef protein ~${p.DailyProteinGoal}g).`
+      '🏋️ İtiş / Çekiş / Üst Vücut Düzeni:',
+      '• İtiş: Chest Press, Pec Deck Fly, Shoulder Press, Lateral Raise, Halatlı Arka Kol',
+      '• Çekiş: Lat Pulldown, Seated Cable Row, Halatlı Sırt, Ters Pec Deck Fly, Hammer Curl, Dumbbell Curl',
+      '• Üst Vücut: İtiş + Çekiş birleşimi | Dinlenme: ☕ OFF'
     ];
     return lines.join('\n');
   }
@@ -535,210 +634,109 @@ window.GymEngine = (() => {
     const weeklyWorkouts = getWeeklyWorkoutCount(data, refIso);
     const workoutScore = Math.round(20 * clamp(weeklyWorkouts / weeklyGoal, 0, 1));
     const total = clamp(calScore + protScore + waterScore + workoutScore, 0, 100);
-
     const grade = total >= 90 ? 'A+' : total >= 80 ? 'A' : total >= 65 ? 'B' : total >= 45 ? 'C' : 'D';
-    const headline = total >= 90
-      ? 'Efsane Gün! Hem beslenme hem antrenman disiplinin tam yerinde.'
-      : total >= 80
-        ? 'Harika Gidiyorsun — hedeflerle çok uyumlu bir gün.'
-        : total >= 60
-          ? 'Güzel İlerleme — kalan protein veya su hedefini kapatırsan süper olacak.'
-          : total >= 35
-            ? 'Gün Devam Ediyor — akşam öğünü ve su ile skoru rahatça yükseltebilirsin.'
-            : 'Yeni Başlangıç — ilk öğününü, suyunu veya antrenmanını girerek skoru başlat.';
-
-    return {
-      totalScore: total,
-      grade,
-      headline,
-      calorieScore: calScore,
-      proteinScore: protScore,
-      waterScore,
-      workoutScore,
-      summaryNote: `Kalori: ${calScore}/30 • Protein: ${protScore}/35 • Su: ${waterScore}/15 • Haftalık Spor: ${workoutScore}/20`
-    };
+    return { totalScore: total, grade, calorieScore: calScore, proteinScore: protScore, waterScore, workoutScore };
   }
 
   function generateCoachFeedback(data, refIso) {
     const list = [];
     const summaryToday = getDailySummary(data, refIso);
     const p = data.Profile;
+    const goalsOn = Boolean(p.GoalsEnabled);
 
     if ((data.Workouts || []).length === 0 && (data.Meals || []).length === 0) {
       list.push({
-        category: 'Başlangıç',
-        title: 'İlk Kaydını Oluştur',
-        message: 'Beslenme sekmesinden günlük rutin yemeklerini tek tıkla kaydet, Antrenman sekmesinden de İtiş / Çekiş / Üst Vücut gününü seçerek başla. Kayıt girdikçe burada kapsamlı geri dönütler göreceksin.',
+        category: 'Gözlem Başlangıcı',
+        title: 'Yediklerini & Antrenmanlarını Kaydet',
+        message: '1–2 hafta boyunca rutin yemeklerini ve sette yaptığın ağırlıkları gir. Sonra Profil ekranından Rapor Kopyala deyip Antigravity\'ye at, gerçek verine göre sana özel hedefler çıkaralım.',
         severity: 'Info'
       });
       return list;
     }
 
-    const remCal = p.DailyCalorieGoal - summaryToday.calories;
-    const remProt = round1(p.DailyProteinGoal - summaryToday.proteinG);
-
-    if (summaryToday.calories === 0) {
-      list.push({
-        category: 'Bugünkü Beslenme',
-        title: 'Bugün Henüz Öğün Girilmedi',
-        message: `Bugünkü hedefin ${p.DailyCalorieGoal} kcal ve ${p.DailyProteinGoal} g protein. Beslenme sekmesinden rutin öğünlerini tek tıkla ekleyebilirsin.`,
-        severity: 'Info'
-      });
+    if (goalsOn) {
+      const remCal = p.DailyCalorieGoal - summaryToday.calories;
+      const remProt = round1(p.DailyProteinGoal - summaryToday.proteinG);
+      if (summaryToday.calories === 0) {
+        list.push({ category: 'Bugünkü Beslenme', title: 'Henüz Öğün Girilmedi', message: `Hedefin ${p.DailyCalorieGoal} kcal ve ${p.DailyProteinGoal}g protein.`, severity: 'Info' });
+      } else if (remProt > 15) {
+        list.push({ category: 'Protein Takibi', title: `Protein Hedefine ${remProt} g Kaldı`, message: `Bugün ${summaryToday.proteinG}/${p.DailyProteinGoal}g protein ve ${summaryToday.calories} kcal aldın (Kalan: ${remCal} kcal).`, severity: remCal < 150 ? 'Warning' : 'Info' });
+      } else {
+        list.push({ category: 'Protein Takibi', title: 'Günlük Protein Hedefi Tamam!', message: `${summaryToday.proteinG}g protein alındı. Kalan kalori bütçen: ${remCal} kcal.`, severity: 'Good' });
+      }
     } else {
-      if (remProt > 15) {
-        list.push({
-          category: 'Protein Takibi',
-          title: `Protein Hedefine ${remProt} g Kaldı`,
-          message: `Bugün ${summaryToday.proteinG} / ${p.DailyProteinGoal} g protein ve ${summaryToday.calories} kcal aldın. Kalan ${remCal} kcal içinde ~${remProt} g daha protein (örn. ${Math.ceil(remProt / 0.31)} g tavuk göğsü) hedefle.`,
-          severity: remCal < 150 ? 'Warning' : 'Info'
-        });
+      if (summaryToday.calories === 0) {
+        list.push({ category: 'Bugünkü Beslenme', title: 'Bugün Henüz Öğün Girilmedi', message: 'Beslenme sekmesinden rutin tuşlarına dokunarak veya ekstra yemeğini yazarak makrolarını toplayabilirsin.', severity: 'Info' });
       } else {
+        const protPctCal = summaryToday.calories > 0 ? Math.round((summaryToday.proteinG * 4 / summaryToday.calories) * 100) : 0;
         list.push({
-          category: 'Protein Takibi',
-          title: 'Günlük Protein Hedefin Tamamlandı!',
-          message: `Bugün ${summaryToday.proteinG} g protein aldın (hedef: ${p.DailyProteinGoal} g). Kalan kalori bütçen: ${remCal} kcal.`,
-          severity: 'Good'
-        });
-      }
-
-      if (summaryToday.fatG > p.DailyFatGoal * 1.2) {
-        list.push({
-          category: 'Makro Dengesi',
-          title: 'Bugünkü Yağ Alımı Hedefin Üstünde',
-          message: `Bugün ${summaryToday.fatG} g yağ aldın (hedef: ${p.DailyFatGoal} g). Günün kalanında daha yağsız protein kaynaklarına (tavuk göğsü, lor, ton balığı) yönelebilirsin.`,
-          severity: 'Warning'
+          category: 'Bugünkü Makro Özeti',
+          title: `${summaryToday.calories} kcal • ${summaryToday.proteinG}g Protein`,
+          message: `Bugünkü dağılım: Protein ${summaryToday.proteinG}g (%${protPctCal} kalori payı) • Karb ${summaryToday.carbG}g • Yağ ${summaryToday.fatG}g${summaryToday.waterMl > 0 ? ` • Su ${summaryToday.waterMl} ml` : ''}.`,
+          severity: protPctCal >= 25 ? 'Good' : 'Info'
         });
       }
     }
 
-    if (summaryToday.waterMl >= p.DailyWaterGoalMl) {
+    const stats7 = getRecent7DayNutritionStats(data, refIso);
+    if (stats7.loggedDays >= 2) {
       list.push({
-        category: 'Su Tüketimi',
-        title: `Günlük Su Hedefine Ulaştın (${summaryToday.waterMl} ml)`,
-        message: 'Hidrasyon seviyen antrenman verimi ve kas toparlanması için harika!',
-        severity: 'Good'
-      });
-    } else if (summaryToday.waterMl < p.DailyWaterGoalMl * 0.5 && new Date().getHours() >= 14) {
-      list.push({
-        category: 'Su Tüketimi',
-        title: `Su Hedefinin Yarısının Altındasın (${summaryToday.waterMl} ml)`,
-        message: `Günlük hedefin ${p.DailyWaterGoalMl} ml. Performans ve toparlanma için gün bitmeden ${p.DailyWaterGoalMl - summaryToday.waterMl} ml daha su içmeye çalış.`,
-        severity: 'Warning'
-      });
-    } else if (summaryToday.waterMl > 0) {
-      list.push({
-        category: 'Su Tüketimi',
-        title: `Su Takibi Devam Ediyor (${summaryToday.waterMl} / ${p.DailyWaterGoalMl} ml)`,
-        message: `Hedefe ${p.DailyWaterGoalMl - summaryToday.waterMl} ml kaldı. Antrenman sırasında su içmeyi unutma.`,
+        category: '7 Günlük Ortalama',
+        title: `${stats7.loggedDays} Günlük Ortalaman: ${stats7.avgCal} kcal • ${stats7.avgProt}g P`,
+        message: `Son ${stats7.loggedDays} günde ortalama ${stats7.avgCal} kcal | P: ${stats7.avgProt}g • K: ${stats7.avgCarb}g • Y: ${stats7.avgFat}g tüketmişsin.`,
         severity: 'Info'
       });
-    }
-
-    const start7Iso = addDaysIso(refIso, -6);
-    const byDate = new Map();
-    for (const m of (data.Meals || []).filter((x) => x.Date >= start7Iso && x.Date <= refIso)) {
-      if (!byDate.has(m.Date)) byDate.set(m.Date, { cal: 0, prot: 0 });
-      const row = byDate.get(m.Date);
-      row.cal += m.Calories || 0;
-      row.prot += m.ProteinG || 0;
-    }
-    const recentDays = [...byDate.values()];
-    if (recentDays.length >= 2) {
-      const avgCal = recentDays.reduce((s, d) => s + d.cal, 0) / recentDays.length;
-      const avgProt = recentDays.reduce((s, d) => s + d.prot, 0) / recentDays.length;
-      const protRatio = p.DailyProteinGoal > 0 ? avgProt / p.DailyProteinGoal : 1;
-      const calDiff = Math.round(avgCal - p.DailyCalorieGoal);
-      if (protRatio < 0.85) {
-        list.push({
-          category: '7 Günlük Beslenme',
-          title: `Protein Ortalaman Düşük (${round1(avgProt)} g / gün)`,
-          message: `Son ${recentDays.length} günde ortalama ${Math.round(avgCal)} kcal ve ${round1(avgProt)} g protein aldın (hedef: ${p.DailyProteinGoal} g). Rutin öğünlerine 1 ölçek whey veya +100 g tavuk/lor eklemek açığı kapatır.`,
-          severity: 'Warning'
-        });
-      } else {
-        list.push({
-          category: '7 Günlük Beslenme',
-          title: `Haftalık Beslenme İstikrarın İyi (${Math.round(avgCal)} kcal • ${round1(avgProt)}g P)`,
-          message: `Son ${recentDays.length} günde hedefine (${p.DailyCalorieGoal} kcal) günlük ortalama ${calDiff >= 0 ? '+' : ''}${calDiff} kcal sapmayla ilerliyorsun.`,
-          severity: Math.abs(calDiff) <= 250 ? 'Good' : 'Info'
-        });
-      }
     }
 
     const weeklyWorkouts = getWeeklyWorkoutCount(data, refIso);
     const weeklyOffs = getWeeklyRestDayCount(data, refIso);
-    const weeklyGoal = Math.max(1, p.WeeklyWorkoutGoal);
-    if (weeklyWorkouts >= weeklyGoal) {
-      list.push({
-        category: 'Haftalık Spor',
-        title: `Haftalık Antrenman Hedefi Tamam (${weeklyWorkouts}/${weeklyGoal} gün)`,
-        message: `Bu hafta ${weeklyWorkouts} antrenman ve ${weeklyOffs} OFF günü kaydettin. Kasların büyümesi ve sinir sisteminin dinlenmesi için OFF günlerini korumayı ihmal etme.`,
-        severity: 'Good'
-      });
-    } else {
-      list.push({
-        category: 'Haftalık Spor',
-        title: `Bu Hafta ${weeklyWorkouts}/${weeklyGoal} Antrenman (${weeklyOffs} OFF)`,
-        message: `Haftalık hedefini tamamlamak için ${weeklyGoal - weeklyWorkouts} antrenman günün kaldı. Tek tıkla İtiş, Çekiş veya Üst Vücut gününü girebilirsin.`,
-        severity: 'Info'
-      });
-    }
-
-    let consecutiveGymDays = 0;
-    for (let i = 0; i < 7; i++) {
-      const iso = addDaysIso(refIso, -i);
-      const w = (data.Workouts || []).find((x) => x.Date === iso);
-      if (w && !w.IsRestDay) consecutiveGymDays++;
-      else break;
-    }
-    if (consecutiveGymDays >= 5) {
-      list.push({
-        category: 'Dinlenme Uyarısı',
-        title: `${consecutiveGymDays} Gündür Aralıksız Antrenman Yapıyorsun`,
-        message: 'Yorgunluk birikmesini önlemek için yarını ☕ OFF (Dinlenme Günü) olarak işaretlemen performansını artırabilir.',
-        severity: 'Warning'
-      });
-    }
+    list.push({
+      category: 'Haftalık Spor',
+      title: `Bu Hafta ${weeklyWorkouts} Antrenman • ${weeklyOffs} OFF`,
+      message: weeklyWorkouts > 0
+        ? `Bu hafta ${weeklyWorkouts} gün salona gidip ${weeklyOffs} dinlenme günü girdin.`
+        : 'Bu hafta henüz antrenman kaydı yok; Antrenman sekmesinden tek tıkla gününü başlatabilirsin.',
+      severity: weeklyWorkouts >= 3 ? 'Good' : 'Info'
+    });
 
     const start14Iso = addDaysIso(refIso, -13);
     const recentExercises = (data.Workouts || [])
       .filter((w) => !w.IsRestDay && w.Date >= start14Iso)
       .flatMap((w) => w.Exercises || []);
 
-    if (recentExercises.length >= 6) {
+    if (recentExercises.length >= 4) {
       const pushSets = recentExercises
         .filter((e) => ['Göğüs', 'Omuz', 'Arka Kol'].includes(e.MuscleGroup))
-        .reduce((s, e) => s + (e.Sets || 0), 0);
+        .reduce((s, e) => s + getExerciseSetCount(e), 0);
       const pullSets = recentExercises
         .filter((e) => ['Sırt', 'Ön Kol'].includes(e.MuscleGroup))
-        .reduce((s, e) => s + (e.Sets || 0), 0);
+        .reduce((s, e) => s + getExerciseSetCount(e), 0);
 
       if (pushSets > 0 && pullSets === 0) {
-        list.push({ category: 'İtiş / Çekiş Dengesi', title: `Son 14 Günde Henüz Çekiş Günü Yok (${pushSets} İtiş seti)`, message: "Omuz sağlığı ve sırt gelişimi için sıradaki antrenmanda '💪 Çekiş Günü' eklemeni öneririm.", severity: 'Warning' });
+        list.push({ category: 'İtiş / Çekiş Dengesi', title: `Son 14 Günde ${pushSets} İtiş Seti (Çekiş Yok)`, message: "Sırt ve omuz dengesi için sonraki antrenmanda '💪 Çekiş Günü' ekleyebilirsin.", severity: 'Warning' });
       } else if (pullSets > 0 && pushSets === 0) {
-        list.push({ category: 'İtiş / Çekiş Dengesi', title: `Son 14 Günde Henüz İtiş Günü Yok (${pullSets} Çekiş seti)`, message: "Dengeli üst vücut gelişimi için sıradaki antrenmanda '🔥 İtiş Günü' ekleyebilirsin.", severity: 'Info' });
+        list.push({ category: 'İtiş / Çekiş Dengesi', title: `Son 14 Günde ${pullSets} Çekiş Seti (İtiş Yok)`, message: "Denge için sonraki seansta '🔥 İtiş Günü' ekleyebilirsin.", severity: 'Info' });
       } else if (pushSets > 0 && pullSets > 0) {
-        if (pushSets > pullSets * 1.45) {
-          list.push({ category: 'İtiş / Çekiş Dengesi', title: `İtiş Hacmi Çekişten Yüksek (${pushSets} vs ${pullSets} set)`, message: 'Son 14 günde itiş setlerin çekişten belirgin fazla. Omuz sağlığı ve postür için bir sonraki antrenmanda Çekiş gününe ağırlık vermen iyi olur.', severity: 'Warning' });
-        } else if (pullSets > pushSets * 1.45) {
-          list.push({ category: 'İtiş / Çekiş Dengesi', title: `Çekiş Hacmi İtişten Yüksek (${pullSets} vs ${pushSets} set)`, message: 'Sırt ve ön kol hacmin çok iyi; denge için sıradaki seansa İtiş veya Üst Vücut günü planlayabilirsin.', severity: 'Info' });
-        } else {
-          list.push({ category: 'İtiş / Çekiş Dengesi', title: `İtiş ve Çekiş Dengen Mükemmel (${pushSets} vs ${pullSets} set)`, message: 'Son 2 haftada göğüs/omuz/arka kol ile sırt/ön kol hacmini dengeli götürüyorsun.', severity: 'Good' });
-        }
+        const balanced = pushSets <= pullSets * 1.45 && pullSets <= pushSets * 1.45;
+        list.push({
+          category: 'İtiş / Çekiş Dengesi',
+          title: balanced ? `İtiş ve Çekiş Dengeli (${pushSets} vs ${pullSets} set)` : `İtiş: ${pushSets} set • Çekiş: ${pullSets} set`,
+          message: balanced ? 'Göğüs/omuz/arka kol ve sırt/ön kol hacmin son 2 haftada dengeli ilerliyor.' : 'Bir tarafın set hacmi diğerine göre önde gidiyor; sıradaki seanslarda dengeleyebilirsin.',
+          severity: balanced ? 'Good' : 'Info'
+        });
       }
     }
 
     const exMap = new Map();
     for (const w of (data.Workouts || []).filter((x) => !x.IsRestDay).sort((a, b) => a.Date.localeCompare(b.Date))) {
       for (const ex of (w.Exercises || [])) {
-        if (!ex.ExerciseName || (ex.WeightKg || 0) <= 0) continue;
+        if (!ex.ExerciseName || getExerciseMaxWeight(ex) <= 0) continue;
         const key = ex.ExerciseName.trim().toLocaleLowerCase('tr-TR');
         if (!exMap.has(key)) exMap.set(key, []);
         exMap.get(key).push({ date: w.Date, ex });
       }
     }
     const progressed = [];
-    const plateaued = [];
     for (const rows of exMap.values()) {
       const byD = new Map();
       for (const r of rows) {
@@ -749,37 +747,18 @@ window.GymEngine = (() => {
         .sort((a, b) => a[0].localeCompare(b[0]))
         .map(([date, listEx]) => ({
           date,
-          maxW: Math.max(...listEx.map((x) => x.WeightKg || 0)),
+          maxW: Math.max(...listEx.map((x) => getExerciseMaxWeight(x))),
           vol: listEx.reduce((s, x) => s + calcExerciseVolume(x), 0)
         }));
       if (sessions.length < 2) continue;
       const prev = sessions[sessions.length - 2];
       const last = sessions[sessions.length - 1];
-      const name = rows[0].ex.ExerciseName;
       if (last.maxW > prev.maxW || last.vol > prev.vol * 1.03) {
-        progressed.push(`${name} (${prev.maxW}→${last.maxW} kg)`);
-      } else if (sessions.length >= 3 && last.maxW <= prev.maxW && prev.maxW <= sessions[sessions.length - 3].maxW) {
-        plateaued.push(`${name} (${last.maxW} kg)`);
+        progressed.push(`${rows[0].ex.ExerciseName} (${prev.maxW}→${last.maxW} kg)`);
       }
     }
     if (progressed.length > 0) {
-      list.push({ category: 'Güç Artışı', title: 'Ağırlık / Hacim Artışı Yakalandı', message: `Son seanslarda gelişim gösterdiğin hareketler: ${progressed.slice(0, 4).join(', ')}. Harika ilerleme!`, severity: 'Good' });
-    }
-    if (plateaued.length > 0) {
-      list.push({ category: 'Gelişim Önerisi', title: 'Ağırlık Artırma Zamanı', message: `Son 3 seansta aynı kiloda kalan hareketler: ${plateaued.slice(0, 3).join(', ')}. Bir sonraki antrenmanda +2.5 kg veya set başına +1 tekrar dene.`, severity: 'Info' });
-    }
-
-    const recentEnergy = (data.Workouts || []).filter((w) => !w.IsRestDay && w.Date >= start7Iso);
-    if (recentEnergy.length >= 2) {
-      const avgE = recentEnergy.reduce((s, w) => s + (w.EnergyRating || 4), 0) / recentEnergy.length;
-      if (avgE <= 2.5) {
-        list.push({
-          category: 'Toparlanma',
-          title: 'Son Antrenmanlarda Enerjin Düşük Görünüyor',
-          message: `Son seanslarda ortalama enerji puanın ${round1(avgE)}/5. Uyku süreni (~${p.AverageSleepHours} saat) ve antrenman öncesi karbonhidrat alımını gözden geçir.`,
-          severity: 'Warning'
-        });
-      }
+      list.push({ category: 'Güç Artışı', title: 'Ağırlık / Hacim Artışı Yakalandı', message: `Gelişim gösterdiğin hareketler: ${progressed.slice(0, 4).join(', ')}.`, severity: 'Good' });
     }
 
     const weights = [...(data.WeightHistory || [])].sort((a, b) => a.Date.localeCompare(b.Date));
@@ -788,27 +767,14 @@ window.GymEngine = (() => {
       const latest = weights[weights.length - 1];
       const delta = round1(latest.WeightKg - first.WeightKg);
       const sign = delta > 0 ? '+' : '';
-      const diffGoal = round1(p.TargetWeightKg - latest.WeightKg);
       list.push({
         category: 'Kilo Trendi',
         title: `Güncel Kilo: ${latest.WeightKg} kg (${sign}${delta} kg)`,
-        message: `${first.Date} tarihinden beri değişim ${sign}${delta} kg. Hedef kilon (${p.TargetWeightKg} kg) ile aranda ${Math.abs(diffGoal)} kg var.`,
+        message: `${first.Date} tarihinden beri değişim ${sign}${delta} kg.`,
         severity: 'Info'
       });
-    } else {
-      let needReminder = weights.length === 0;
-      if (!needReminder && weights[0].Date) {
-        const diffDays = (new Date(refIso) - new Date(weights[0].Date)) / 86400000;
-        needReminder = diffDays >= 7;
-      }
-      if (needReminder) {
-        list.push({
-          category: 'Tartı Hatırlatması',
-          title: 'Kilo Ölçümü Güncel Değil',
-          message: "Spora her gittiğinde Antrenman ekranındaki '⚖️ Bugünkü Kilon' kutusuna tartı sonucunu girersen gidişatını çok daha net analiz edebilirim.",
-          severity: 'Info'
-        });
-      }
+    } else if (weights.length === 1) {
+      list.push({ category: 'Kilo Kaydı', title: `Son Tartı: ${weights[0].WeightKg} kg (${weights[0].Date})`, message: 'Spora gittiğin günlerde tartı girdikçe kilo trendin otomatik çıkacak.', severity: 'Info' });
     }
 
     return list;
@@ -823,7 +789,7 @@ window.GymEngine = (() => {
         const nm = (ex.ExerciseName || '').toLowerCase();
         grp = (nm.includes('pushdown') || nm.includes('tricep') || nm.includes('arka')) ? 'Arka Kol' : 'Ön Kol';
       }
-      counts.set(grp, (counts.get(grp) || 0) + (Number(ex.Sets) || 0));
+      counts.set(grp, (counts.get(grp) || 0) + getExerciseSetCount(ex));
     }
 
     const targets = [
@@ -838,10 +804,10 @@ window.GymEngine = (() => {
     return targets.map(([group, min, max]) => {
       const sets = counts.get(group) || 0;
       let status, severity;
-      if (sets === 0) { status = 'Son 7 günde çalışılmadı'; severity = 'Danger'; }
-      else if (sets < min) { status = `Düşük hacim (${min - sets} set daha eklenebilir)`; severity = 'Warning'; }
-      else if (sets <= max) { status = 'İdeal hipertrofi aralığında'; severity = 'Good'; }
-      else { status = 'Yüksek hacim (toparlanmaya dikkat)'; severity = 'Info'; }
+      if (sets === 0) { status = 'Henüz çalışılmadı'; severity = 'Danger'; }
+      else if (sets < min) { status = `${sets} set`; severity = 'Warning'; }
+      else if (sets <= max) { status = `${sets} set (İdeal)`; severity = 'Good'; }
+      else { status = `${sets} set (Yüksek)`; severity = 'Info'; }
       return { muscleGroup: group, weeklySets: sets, targetMinSets: min, targetMaxSets: max, statusLabel: status, severity };
     });
   }
@@ -869,40 +835,31 @@ window.GymEngine = (() => {
         .map(([date, logs]) => ({
           date,
           lastLog: logs[logs.length - 1],
-          maxWeight: Math.max(...logs.map((x) => x.WeightKg || 0))
+          maxWeight: Math.max(...logs.map((x) => getExerciseMaxWeight(x)))
         }));
 
       const latest = sessions[sessions.length - 1];
       const pr = Math.max(...sessions.map((s) => s.maxWeight));
       let trend = 'Başlangıç';
-      let nextGoal = '';
+      let nextGoal = latest.maxWeight > 0 ? `${latest.maxWeight} kg ile +1 tekrar veya +2.5 kg hedefle` : 'Tekrar sayını +1 artır';
 
       if (sessions.length >= 2) {
         const prev = sessions[sessions.length - 2];
         if (latest.maxWeight > prev.maxWeight) {
           trend = '📈 Yükselişte';
-          nextGoal = `${latest.lastLog.Sets}x${latest.lastLog.Reps} @ ${latest.maxWeight} kg koru veya +1 tekrar`;
+          nextGoal = `${latest.maxWeight} kg koru veya setlere +1 tekrar ekle`;
         } else if (sessions.length >= 3 && latest.maxWeight <= prev.maxWeight && prev.maxWeight <= sessions[sessions.length - 3].maxWeight) {
           trend = '⚡ Artış Zamanı';
-          nextGoal = latest.maxWeight > 0
-            ? `${latest.lastLog.Sets}x${latest.lastLog.Reps} @ ${latest.maxWeight + 2.5} kg (+2.5 kg) dene`
-            : `${latest.lastLog.Sets}x${latest.lastLog.Reps + 2} tekrar hedefle`;
+          nextGoal = latest.maxWeight > 0 ? `İlk seti ${latest.maxWeight + 2.5} kg (+2.5 kg) dene` : 'Setlere +2 tekrar ekle';
         } else {
           trend = '➡️ Sabit';
-          nextGoal = latest.maxWeight > 0
-            ? `${latest.lastLog.Sets}x${latest.lastLog.Reps + 1} tekrar veya +2.5 kg`
-            : `${latest.lastLog.Sets}x${latest.lastLog.Reps + 1} tekrar`;
         }
-      } else {
-        nextGoal = latest.maxWeight > 0
-          ? `${latest.lastLog.Sets}x${latest.lastLog.Reps + 1} @ ${latest.maxWeight} kg dene`
-          : `${latest.lastLog.Sets}x${latest.lastLog.Reps + 1} tekrar dene`;
       }
 
       result.push({
         exerciseName: latest.lastLog.ExerciseName.trim(),
         muscleGroup: latest.lastLog.MuscleGroup,
-        lastPerformance: `${latest.date}: ${latest.lastLog.Sets}x${latest.lastLog.Reps} @ ${latest.lastLog.WeightKg} kg`,
+        lastPerformance: `${latest.date}: ${formatExerciseSetsSummary(latest.lastLog)}`,
         nextGoalText: nextGoal,
         prWeightKg: pr,
         trendTag: trend
@@ -914,22 +871,21 @@ window.GymEngine = (() => {
 
   function evaluateMealFeedback(calories, proteinG, carbG, fatG, todayBefore, profile) {
     if (calories <= 0) return '';
-    const protPct = profile.DailyProteinGoal > 0 ? Math.round((proteinG / profile.DailyProteinGoal) * 100) : 0;
     const protPer100 = (proteinG / calories) * 100.0;
     const afterCal = todayBefore.calories + calories;
-    const remCalAfter = profile.DailyCalorieGoal - afterCal;
+    const afterProt = round1(todayBefore.proteinG + proteinG);
 
     const notes = [];
-    if (protPer100 >= 9.0) notes.push(`💪 Harika protein yoğunluğu! Günlük protein hedefinin %${protPct}'ını karşılıyor.`);
-    else if (protPer100 >= 5.5) notes.push(`👍 Dengeli öğün — günlük protein hedefinin %${protPct}'ı.`);
-    else notes.push('ℹ️ Karbonhidrat/yağ ağırlıklı öğün (günün devamında tavuk/lor/ton ile dengeleyebilirsin).');
+    if (protPer100 >= 9.0) notes.push('💪 Yüksek protein yoğunluğu.');
+    else if (protPer100 >= 5.5) notes.push('👍 Dengeli öğün.');
+    else notes.push('ℹ️ Karbonhidrat/yağ ağırlıklı öğün.');
 
-    if (fatG >= 25 && (todayBefore.fatG + fatG) > profile.DailyFatGoal) {
-      notes.push(`⚠️ Bu öğünle günlük yağ hedefini (${profile.DailyFatGoal}g) aşacaksın.`);
+    if (profile.GoalsEnabled) {
+      const remCal = profile.DailyCalorieGoal - afterCal;
+      notes.push(remCal >= 0 ? `Kalan bütçe: ${remCal} kcal.` : `Hedefi ${Math.abs(remCal)} kcal aşar.`);
+    } else {
+      notes.push(`Eklenince gün toplamı: ${afterCal} kcal • ${afterProt}g Protein.`);
     }
-    notes.push(remCalAfter >= 0
-      ? `Eklenince kalan bütçe: ${remCalAfter} kcal.`
-      : `Eklenince günlük kalori hedefini ${Math.abs(remCalAfter)} kcal aşar.`);
     return notes.join(' ');
   }
 
@@ -960,26 +916,18 @@ window.GymEngine = (() => {
     const lines = [
       `# GymTakip İlerleme Raporu (${formatTurkishDate(todayIso)})`,
       '',
-      '## Profil & Hedefler',
-      `- **Sporcu:** ${p.Name} (${p.Gender}, ${p.Age} yaş, ${p.HeightCm} cm)`,
+      '## Profil',
+      `- **Sporcu:** ${p.Name} (${p.Age} yaş, ${p.HeightCm} cm)`,
       `- **Kilo:** ${p.CurrentWeightKg} kg → Hedef: ${p.TargetWeightKg} kg`,
-      `- **Ana Hedef:** ${p.GoalType} | **Aktivite:** ${p.ActivityLevel} | **Seviye:** ${p.ExperienceLevel} | **Yer:** ${p.TrainingLocation}`,
-      `- **Ortalama Uyku:** ${p.AverageSleepHours} saat | **Günlük Hedefler:** ${p.DailyCalorieGoal} kcal | P: ${p.DailyProteinGoal}g | K: ${p.DailyCarbGoal}g | Y: ${p.DailyFatGoal}g | Su: ${p.DailyWaterGoalMl} ml`,
-      `- **Haftalık Antrenman:** Bu hafta ${weeklyCount} / ${p.WeeklyWorkoutGoal} gün | **Aktif Seri:** ${streak} gün`
-    ];
-    if (p.LifeStory) lines.push(`- **Hayat Düzeni:** ${p.LifeStory}`);
-    if (p.FoodPreferences) lines.push(`- **Beslenme Tercihleri:** ${p.FoodPreferences}`);
-    if (p.Limitations) lines.push(`- **Kısıtlar / Hassasiyetler:** ${p.Limitations}`);
-    if (p.CustomPlanSummary) {
-      lines.push('', '### Kişisel Program Özeti', p.CustomPlanSummary);
-    }
-
-    lines.push(
+      p.GoalsEnabled
+        ? `- **Günlük Hedefler:** ${p.DailyCalorieGoal} kcal | P: ${p.DailyProteinGoal}g | K: ${p.DailyCarbGoal}g | Y: ${p.DailyFatGoal}g | Su: ${p.DailyWaterGoalMl} ml`
+        : '- **Takip Modu:** Gözlem (Henüz sabit makro hedefi konmadı)',
+      `- **Bu Hafta Antrenman:** ${weeklyCount} gün | **Aktif Seri:** ${streak} gün`,
       '',
       `## Son ${days} Gün Beslenme Özeti (${mealDays.length} kayıtlı gün)`,
       `- **Ortalama:** ${Math.round(avg(mealDays, 'cal'))} kcal | Protein: ${round1(avg(mealDays, 'prot'))}g | Karb: ${round1(avg(mealDays, 'carb'))}g | Yağ: ${round1(avg(mealDays, 'fat'))}g`
-    );
-    for (const d of mealDays.slice(0, 7)) {
+    ];
+    for (const d of mealDays.slice(0, 14)) {
       lines.push(`  - \`${d.date}\`: ${d.cal} kcal (P: ${round1(d.prot)}g, K: ${round1(d.carb)}g, Y: ${round1(d.fat)}g)`);
     }
 
@@ -996,7 +944,7 @@ window.GymEngine = (() => {
         }
         lines.push(`- **${w.Date} — ${w.Title}** (${w.DurationMinutes} dk, Enerji ${w.EnergyRating}/5, Toplam Hacim: ${calcSessionVolume(w)} kg)`);
         for (const ex of (w.Exercises || [])) {
-          lines.push(`  - ${ex.ExerciseName} [${ex.MuscleGroup}]: ${ex.Sets}x${ex.Reps} @ ${ex.WeightKg} kg (Hacim: ${calcExerciseVolume(ex)} kg)`);
+          lines.push(`  - ${ex.ExerciseName} [${ex.MuscleGroup}]: ${formatExerciseSetsSummary(ex)} (Hacim: ${calcExerciseVolume(ex)} kg)`);
         }
       }
     }
@@ -1010,12 +958,12 @@ window.GymEngine = (() => {
 
     if ((data.WeightHistory || []).length > 0) {
       lines.push('', '## Son Kilo Ölçümleri');
-      for (const w of [...data.WeightHistory].sort((a, b) => b.Date.localeCompare(a.Date)).slice(0, 7)) {
+      for (const w of [...data.WeightHistory].sort((a, b) => b.Date.localeCompare(a.Date)).slice(0, 10)) {
         lines.push(`- \`${w.Date}\`: ${w.WeightKg} kg${w.Note ? ` (${w.Note})` : ''}`);
       }
     }
 
-    lines.push('', '## Otomatik İlerleme Notları');
+    lines.push('', '## Otomatik Gözlem Notları');
     for (const fb of feedbacks) {
       lines.push(`- **[${fb.category}] ${fb.title}:** ${fb.message}`);
     }
@@ -1032,18 +980,24 @@ window.GymEngine = (() => {
     formatMonthYear,
     newId,
     foldTurkish,
+    ensureSetEntries,
+    syncExerciseFromSets,
+    getExerciseMaxWeight,
+    getExerciseSetCount,
+    calcExerciseVolume,
+    calcEstimated1RM,
+    formatExerciseSetsSummary,
+    calcSessionVolume,
+    calcSessionSets,
     convertUnitToGrams,
     toFoodPresets,
     parseTurkishMeal,
-    calcExerciseVolume,
-    calcEstimated1RM,
-    calcSessionVolume,
-    calcSessionSets,
     getDailySummary,
     getWeekBounds,
     getWeeklyWorkoutCount,
     getWeeklyRestDayCount,
     getActiveStreakDays,
+    getRecent7DayNutritionStats,
     getPersonalRecords,
     getLastExercisePerformance,
     createTemplateExercisesWithLastWeights,
