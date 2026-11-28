@@ -7,18 +7,18 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="GymTakip" />
   <meta name="theme-color" content="#0B1120" />
-  <title>GymTakip v6.1 — Mobil</title>
+  <title>GymTakip v6.2 — Mobil</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="icon" type="image/png" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=6.2" />
 </head>
 <body>
   <div class="app-shell">
     <!-- Top Header -->
     <header class="top-bar">
       <div class="brand-wrap">
-        <div class="brand-title">GYM TAKİP <span class="brand-ver">v6.1</span></div>
+        <div class="brand-title">GYM TAKİP <span class="brand-ver">v6.2</span></div>
         <div id="TopUserSubtitle" class="brand-sub">Sporcu • Sade Takip</div>
       </div>
       <button id="TopCopyReportBtn" class="btn btn-sec btn-sm" type="button">📋 Rapor</button>
@@ -40,34 +40,16 @@
           </div>
         </div>
 
-        <!-- Bugünün Makroları (Hedef Barı Yok) -->
-        <div class="card card-green">
+        <!-- Bugünün Makroları (Premium SVG Halka + Dağılım) -->
+        <div class="card hero-card">
           <div class="card-head">
-            <h2>Bugünün Makroları</h2>
-            <button id="DashQuickWaterBtn" class="btn btn-sec btn-sm" type="button">+250 ml Su (<span id="DashWaterChipVal">0</span> ml)</button>
+            <div>
+              <h2>Bugünün Makroları</h2>
+              <p class="muted small">Yediklerin anlık olarak hesaplanır</p>
+            </div>
+            <button id="DashQuickWaterBtn" class="water-pill-btn" type="button">💧 <span id="DashWaterChipVal">0</span> ml &nbsp;<strong>+250</strong></button>
           </div>
-          <div class="macro-tiles">
-            <div class="macro-tile">
-              <div class="macro-lbl">KALORİ</div>
-              <div id="DashCalVal" class="macro-val c-green">0</div>
-              <div class="macro-unit">kcal</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">PROTEİN</div>
-              <div id="DashProtVal" class="macro-val c-blue">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">KARB</div>
-              <div id="DashCarbVal" class="macro-val c-amber">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">YAĞ</div>
-              <div id="DashFatVal" class="macro-val c-rose">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-          </div>
+          <div id="DashMacroHero"></div>
         </div>
 
         <!-- Spor & Kilo Özeti -->
@@ -158,36 +140,15 @@
           </div>
         </div>
 
-        <!-- 1) Direkt Anlık Makrolar + Su (Hedef Barı Yok) -->
-        <div class="card">
-          <div class="macro-tiles">
-            <div class="macro-tile">
-              <div class="macro-lbl">KALORİ</div>
-              <div id="NutCalVal" class="macro-val c-green">0</div>
-              <div class="macro-unit">kcal</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">PROTEİN</div>
-              <div id="NutProtVal" class="macro-val c-blue">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">KARB</div>
-              <div id="NutCarbVal" class="macro-val c-amber">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-            <div class="macro-tile">
-              <div class="macro-lbl">YAĞ</div>
-              <div id="NutFatVal" class="macro-val c-rose">0</div>
-              <div class="macro-unit">gram</div>
-            </div>
-          </div>
+        <!-- 1) Premium Anlık Makro Halka Kartı + Su (Hedef Barı Yok) -->
+        <div class="card hero-card">
+          <div id="NutMacroHero"></div>
           <div class="water-inline">
-            <span class="c-blue" style="font-weight:600; font-size:13px;">💧 Su: <strong id="NutWaterVal">0 ml</strong></span>
+            <span class="c-cyan" style="font-weight:700; font-size:13px;">💧 Su Tüketimi: <strong id="NutWaterVal">0 ml</strong></span>
             <div class="btn-row">
-              <button class="btn btn-sec btn-sm water-adj" data-delta="250" type="button">+250</button>
-              <button class="btn btn-sec btn-sm water-adj" data-delta="500" type="button">+500</button>
-              <button class="btn btn-sec btn-sm water-adj" data-delta="-250" type="button">-250</button>
+              <button class="btn btn-sec btn-xs water-adj" data-delta="250" type="button">+250 ml</button>
+              <button class="btn btn-sec btn-xs water-adj" data-delta="500" type="button">+500 ml</button>
+              <button class="btn btn-sec btn-xs water-adj" data-delta="-250" type="button">-250</button>
             </div>
           </div>
         </div>
@@ -631,8 +592,8 @@
   <!-- Toast -->
   <div id="ToastBox" class="toast hidden"></div>
 
-  <script src="./foods.js"></script>
-  <script src="./engine.js"></script>
-  <script src="./app.js"></script>
+  <script src="./foods.js?v=6.2"></script>
+  <script src="./engine.js?v=6.2"></script>
+  <script src="./app.js?v=6.2"></script>
 </body>
 </html>

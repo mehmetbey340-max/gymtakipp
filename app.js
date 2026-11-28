@@ -67,7 +67,9 @@
         WaterLogs: Array.isArray(parsed.WaterLogs) ? parsed.WaterLogs : [],
         WeightHistory: Array.isArray(parsed.WeightHistory) ? parsed.WeightHistory : [],
         CustomFoods: Array.isArray(parsed.CustomFoods) ? parsed.CustomFoods : [],
-        RoutineMeals: Array.isArray(parsed.RoutineMeals) ? parsed.RoutineMeals : base.RoutineMeals
+        RoutineMeals: (Array.isArray(parsed.RoutineMeals) && (parsed.RoutineMeals.length > 0 || parsed.Profile?.RoutinesCustomized))
+          ? parsed.RoutineMeals
+          : base.RoutineMeals
       };
       // Eski kullanıcıda GoalsEnabled açık değilse kapalı kalsın, her açılış pop-up'ı hiç gelmesin
       merged.Profile.OnboardingCompleted = true;
@@ -144,6 +146,81 @@
     `).join('');
   }
 
+  // ==================== MACRO HERO DONUT RENDERER ====================
+  function renderMacroHero(containerId, sum) {
+    const el = $(containerId);
+    if (!el) return;
+
+    const pCal = (sum.proteinG || 0) * 4;
+    const cCal = (sum.carbG || 0) * 4;
+    const fCal = (sum.fatG || 0) * 9;
+    const totalMacroCal = pCal + cCal + fCal;
+
+    const pPct = totalMacroCal > 0 ? Math.round((pCal / totalMacroCal) * 100) : 0;
+    const cPct = totalMacroCal > 0 ? Math.round((cCal / totalMacroCal) * 100) : 0;
+    const fPct = totalMacroCal > 0 ? Math.max(0, 100 - pPct - cPct) : 0;
+
+    const r = 46;
+    const C = 2 * Math.PI * r; // ~289.027
+    const pLen = totalMacroCal > 0 ? (pCal / totalMacroCal) * C : 0;
+    const cLen = totalMacroCal > 0 ? (cCal / totalMacroCal) * C : 0;
+    const fLen = totalMacroCal > 0 ? Math.max(0, C - pLen - cLen) : 0;
+
+    const cOffset = -pLen;
+    const fOffset = -(pLen + cLen);
+
+    const segmentsSvg = totalMacroCal > 0
+      ? `
+        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#38BDF8" stroke-width="11" stroke-dasharray="${pLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="0" />
+        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F59E0B" stroke-width="11" stroke-dasharray="${cLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${cOffset.toFixed(2)}" />
+        <circle cx="62" cy="62" r="${r}" fill="none" stroke="#F43F5E" stroke-width="11" stroke-dasharray="${fLen.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${fOffset.toFixed(2)}" />
+      `
+      : '';
+
+    el.innerHTML = `
+      <div class="macro-hero">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 124 124">
+            <circle cx="62" cy="62" r="${r}" fill="none" stroke="#1E293B" stroke-width="11" />
+            ${segmentsSvg}
+          </svg>
+          <div class="donut-center">
+            <div class="donut-kcal">${sum.calories}</div>
+            <div class="donut-lbl">kcal</div>
+          </div>
+        </div>
+        <div class="macro-stack">
+          <div class="macro-pill">
+            <span class="macro-pill-left">💪 Protein</span>
+            <span class="macro-pill-right">
+              <span class="macro-pill-val c-blue">${sum.proteinG} g</span>
+              <span class="macro-pill-pct">%${pPct}</span>
+            </span>
+          </div>
+          <div class="macro-pill p-carb">
+            <span class="macro-pill-left">🌾 Karb</span>
+            <span class="macro-pill-right">
+              <span class="macro-pill-val c-amber">${sum.carbG} g</span>
+              <span class="macro-pill-pct">%${cPct}</span>
+            </span>
+          </div>
+          <div class="macro-pill p-fat">
+            <span class="macro-pill-left">🥑 Yağ</span>
+            <span class="macro-pill-right">
+              <span class="macro-pill-val c-rose">${sum.fatG} g</span>
+              <span class="macro-pill-pct">%${fPct}</span>
+            </span>
+          </div>
+        </div>
+      </div>
+      <div class="ratio-strip">
+        <div class="ratio-seg-p" style="width:${pPct}%"></div>
+        <div class="ratio-seg-c" style="width:${cPct}%"></div>
+        <div class="ratio-seg-f" style="width:${fPct}%"></div>
+      </div>
+    `;
+  }
+
   // ==================== 1. DASHBOARD ====================
   function refreshDashboard() {
     const today = E.toIsoDate(new Date());
@@ -157,10 +234,7 @@
     $('DashGreetingText').textContent = p.Name && p.Name !== 'Sporcu' ? `Merhaba, ${p.Name}!` : 'Merhaba!';
     $('DashDateText').textContent = E.formatTurkishDate(today);
 
-    $('DashCalVal').textContent = sum.calories;
-    $('DashProtVal').textContent = sum.proteinG;
-    $('DashCarbVal').textContent = sum.carbG;
-    $('DashFatVal').textContent = sum.fatG;
+    renderMacroHero('DashMacroHero', sum);
     $('DashWaterChipVal').textContent = sum.waterMl;
 
     $('KpiWorkoutVal').textContent = `${weeklyCount} gün`;
@@ -296,6 +370,7 @@
     $('RoutineSetupList').querySelectorAll('[data-del-routine]').forEach((b) => {
       b.addEventListener('click', () => {
         data.RoutineMeals = data.RoutineMeals.filter((r) => r.Id !== b.dataset.delRoutine);
+        data.Profile.RoutinesCustomized = true;
         saveAndRefresh('Rutin öğün silindi.');
       });
     });
@@ -448,10 +523,7 @@
     $('NutDateLabel').textContent = E.formatTurkishDate(nutritionDate);
     const sum = E.getDailySummary(data, nutritionDate);
 
-    $('NutCalVal').textContent = sum.calories;
-    $('NutProtVal').textContent = sum.proteinG;
-    $('NutCarbVal').textContent = sum.carbG;
-    $('NutFatVal').textContent = sum.fatG;
+    renderMacroHero('NutMacroHero', sum);
     $('NutWaterVal').textContent = `${sum.waterMl} ml`;
 
     $('RoutineSetupPanel').classList.toggle('hidden', !routineEditorOpen);
@@ -1411,7 +1483,15 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').then((reg) => {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let refreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !refreshing) {
+          refreshing = true;
+          window.location.reload();
+        }
+      });
+      navigator.serviceWorker.register('./sw.js?v=6.2').then((reg) => {
         reg.update().catch(() => {});
       }).catch(() => {});
     });

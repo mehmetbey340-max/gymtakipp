@@ -70,6 +70,7 @@ p { margin: 0; }
 .c-blue { color: var(--blue); }
 .c-amber { color: var(--amber); }
 .c-rose { color: var(--rose); }
+.c-cyan { color: var(--cyan); }
 
 .page-head {
   display: flex;
@@ -117,25 +118,103 @@ p { margin: 0; }
   margin-bottom: 10px;
 }
 
-/* Macro Summary Tiles (Hedef barsız temiz görünüm) */
-.macro-tiles {
+/* Premium Macro Hero Card (SVG Donut + Dağılım) */
+.hero-card {
+  background: linear-gradient(155deg, #162238 0%, #0F172A 100%);
+  border: 1px solid #2A3B58;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28);
+}
+
+.macro-hero {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  grid-template-columns: 124px 1fr;
+  gap: 14px;
+  align-items: center;
 }
-@media (max-width: 420px) {
-  .macro-tiles { grid-template-columns: repeat(2, 1fr); }
+@media (max-width: 360px) {
+  .macro-hero { grid-template-columns: 1fr; justify-items: center; }
 }
-.macro-tile {
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 8px;
+
+.donut-wrap {
+  position: relative;
+  width: 124px;
+  height: 124px;
+}
+.donut-wrap svg {
+  width: 124px;
+  height: 124px;
+  transform: rotate(-90deg);
+}
+.donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   text-align: center;
+  pointer-events: none;
 }
-.macro-lbl { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.4px; }
-.macro-val { font-size: 22px; font-weight: 800; line-height: 1.2; margin: 2px 0; }
-.macro-unit { font-size: 11px; color: var(--muted); }
+.donut-kcal {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.05;
+  letter-spacing: -0.4px;
+}
+.donut-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.macro-stack {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.macro-pill {
+  background: rgba(11, 17, 32, 0.72);
+  border: 1px solid #24324B;
+  border-left: 3px solid var(--blue);
+  border-radius: 9px;
+  padding: 7px 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.macro-pill.p-carb { border-left-color: var(--amber); }
+.macro-pill.p-fat { border-left-color: var(--rose); }
+.macro-pill-left { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #CBD5E1; }
+.macro-pill-right { display: flex; align-items: baseline; gap: 6px; }
+.macro-pill-val { font-size: 14.5px; font-weight: 800; color: var(--text); }
+.macro-pill-pct { font-size: 11px; font-weight: 700; color: var(--muted); }
+
+.ratio-strip {
+  margin-top: 12px;
+  height: 6px;
+  border-radius: 999px;
+  background: #1E293B;
+  overflow: hidden;
+  display: flex;
+}
+.ratio-seg-p { background: var(--blue); height: 100%; transition: width 0.3s ease; }
+.ratio-seg-c { background: var(--amber); height: 100%; transition: width 0.3s ease; }
+.ratio-seg-f { background: var(--rose); height: 100%; transition: width 0.3s ease; }
+
+.water-pill-btn {
+  background: rgba(6, 182, 212, 0.14);
+  border: 1px solid rgba(6, 182, 212, 0.45);
+  color: #67E8F9;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.water-pill-btn:active { transform: scale(0.97); }
 
 .water-inline {
   display: flex;
@@ -143,9 +222,9 @@ p { margin: 0; }
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid #24324B;
 }
 
 .inline-weight-row {
